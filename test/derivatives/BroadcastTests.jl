@@ -699,3 +699,44 @@ end
     @test ReverseDiff.gradient!(tape3, x) == 2 .* x
     @test ReverseDiff.gradient!(ReverseDiff.compile(tape3), x) == 2 .* x
 end
+
+# zero (co)tangents are strong zeros, as in ChainRulesCore's `@scalar_rule`
+strong_zero_dual(x) = (y = sqrt.(x); sum(x .+ 0 .* y))
+strong_zero_dual_real(x) = x[1] + 0 * sum(sqrt.(x[1] .+ zeros(2)))
+strong_zero_dual_bound(x) = sum(x) + 0 * sum(sqrt.(x .+ zeros(2, 3)))
+strong_zero_known_mul(x) = sum(x) + 0 * sum(x .* [Inf, 1.0])
+strong_zero_known_mul_real(x) = x[1] + 0 * sum(x[1] .* [Inf, 1.0])
+strong_zero_known_scale(x) = sum(x) + 0 * sum(Inf * x)
+strong_zero_known_div(x) = sum(x) + 0 * sum(x ./ [0.0, 1.0])
+strong_zero_known_ldiv(x) = sum(x) + 0 * sum([0.0, 1.0] .\ x)
+strong_zero_fused(x) = sum(x .+ 0 .* sqrt.(x))
+strong_zero_nested(x) = sum(x[1] .* sqrt.(x[2:3]))
+strong_zero_nested_known(x) = sum(abs2, x ./ [2.0, 4.0]) + sum(abs2, x .* [3.0, 5.0])
+
+@testset "zero (co)tangents are strong zeros" begin
+    for (f, x, g) in (
+            (strong_zero_dual, [0.0, 1.0], [1.0, 1.0]),
+            (strong_zero_dual_real, [0.0], [1.0]),
+            (strong_zero_dual_bound, [0.0, 1.0], [1.0, 1.0]),
+            (strong_zero_known_mul, [1.0, 1.0], [1.0, 1.0]),
+            (strong_zero_known_mul_real, [1.0], [1.0]),
+            (strong_zero_known_scale, [1.0, 1.0], [1.0, 1.0]),
+            (strong_zero_known_div, [1.0, 1.0], [1.0, 1.0]),
+            (strong_zero_known_ldiv, [1.0, 1.0], [1.0, 1.0]),
+        )
+        test_strong_zero_gradient(f, x, g)
+    end
+
+    # a nonzero seed keeps a genuine singularity
+    @test ReverseDiff.gradient(x -> sum(sqrt.(x)), [0.0, 1.0]) == [Inf, 0.5]
+
+    # a fused broadcast leaves the partials to ForwardDiff, which forms `1 + 0 * Inf` itself
+    # (unless its `nansafe_mode` is enabled)
+    @test isnan(only(ReverseDiff.gradient(strong_zero_fused, [0.0])))
+
+    # the seed `x[1]` of `sqrt`'s partials is zero, but its derivative is not
+    H = [0.0 0.5 0.25; 0.5 0.0 0.0; 0.25 0.0 0.0]
+    test_strong_zero_hessian(strong_zero_nested, [0.0, 1.0, 4.0], H)
+    # the known partials record their own rules
+    test_strong_zero_hessian(strong_zero_nested_known, [1.0, 1.0], [18.5 0.0; 0.0 50.125])
+end

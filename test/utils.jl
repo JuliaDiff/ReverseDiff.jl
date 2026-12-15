@@ -40,3 +40,21 @@ function modify_input(f, x)
         x
     end
 end
+
+# zero seeds are strong zeros. The tapes are recorded at `x0`, where the partials should be
+# finite, so that their replays have to recompute them.
+function test_strong_zero_gradient(f, x, g; x0 = fill(2.0, length(x)))
+    @test ReverseDiff.gradient(f, x) == g
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, x0))
+    @test ReverseDiff.gradient!(tape, x) == g
+    return nothing
+end
+
+function test_strong_zero_hessian(f, x, H; x0 = fill(2.0, length(x)))
+    @test ReverseDiff.hessian(f, x) == H
+    tape = ReverseDiff.compile(ReverseDiff.HessianTape(f, x0))
+    @test ReverseDiff.hessian!(similar(H), tape, x) == H
+    # ForwardDiff over ReverseDiff puts `Dual`s instead of `TrackedReal`s on the tape
+    @test ForwardDiff.jacobian(y -> ReverseDiff.gradient(f, y), x) == H
+    return nothing
+end
