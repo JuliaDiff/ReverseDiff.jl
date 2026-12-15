@@ -605,6 +605,19 @@ instr = first(recorded)
 @test convert(typeof(ta), ta) === ta
 @test convert(typeof(ta1), ta1) === ta1
 
+# parameters an eltype such as `typejoin`'s leaves open default as in `track`
+for (open, concrete) in (
+        (TrackedReal{BigInt, Float64}, TrackedReal{BigInt, Float64, Nothing}),
+        (TrackedReal{BigInt}, TrackedReal{BigInt, BigInt, Nothing}),
+    )
+    @test convert(open, 1) isa concrete
+    @test samefields(convert(open, 1), concrete(1))
+end
+@test convert(TrackedReal{Float64}, ta1) === ta1
+@test convert(TrackedReal, ta1) === ta1
+@test convert(TrackedReal{BigFloat}, ta1) isa TrackedReal{BigFloat, BigFloat, Nothing}
+@test samefields(convert(TrackedReal{BigFloat}, ta1), TrackedReal(big(varr[1]), big(darr[1]), tp))
+
 @test promote_type(T, Bool) === T
 @test promote_type(T, Int32) === T
 @test promote_type(T, Int64) === T

@@ -117,18 +117,22 @@ value(D::Diagonal) = Diagonal(value(D.diag))
 @inline deriv(t::TrackedArray) = t.deriv
 @inline deriv(t::TrackedReal) = t.deriv
 
-@inline valtype(::TrackedReal{V}) where {V} = V
+@inline valtype(t::Union{TrackedReal, TrackedArray}) = valtype(typeof(t))
 @inline valtype(::Type{TrackedReal{V, D, O}}) where {V, D, O} = V
-@inline valtype(::TrackedArray{V}) where {V} = V
 @inline valtype(::Type{TrackedArray{V, D, N, VA, DA}}) where {V, D, VA, DA, N} = V
 
-@inline derivtype(::TrackedReal{V, D}) where {V, D} = D
+@inline derivtype(t::Union{TrackedReal, TrackedArray}) = derivtype(typeof(t))
 @inline derivtype(::Type{TrackedReal{V, D, O}}) where {V, D, O} = D
-@inline derivtype(t::TrackedArray{V, D}) where {V, D} = D
 @inline derivtype(::Type{TrackedArray{V, D, N, VA, DA}}) where {V, D, VA, DA, N} = D
 
-@inline origintype(::TrackedReal{V, D, O}) where {V, D, O} = O
+@inline origintype(t::TrackedReal) = origintype(typeof(t))
 @inline origintype(::Type{TrackedReal{V, D, O}}) where {V, D, O} = O
+
+# the concrete type of a conversion to `T`. An eltype such as `typejoin`'s leaves parameters
+# open, which default as in `track`.
+@inline trackedtype(::Type{TrackedReal{V, D, O}}) where {V, D, O} = TrackedReal{V, D, O}
+@inline trackedtype(::Type{TrackedReal{V, D}}) where {V, D} = TrackedReal{V, D, Nothing}
+@inline trackedtype(::Type{TrackedReal{V}}) where {V} = TrackedReal{V, V, Nothing}
 
 @inline hasorigin(x::Real) = false
 @inline hasorigin(t::TrackedReal) = t.index !== NULL_INDEX
@@ -255,9 +259,10 @@ _convert(::Type{R}, t::TrackedReal) where {R <: TrackedReal} = R(t)
 
 # recording a instruction for this preserves the line of references back to the origin's deriv
 function Base.convert(::Type{T1}, t::T2) where {T1 <: TrackedReal, T2 <: TrackedReal}
-    V1, D1, O1 = valtype(T1), derivtype(T1), origintype(T1)
+    T = trackedtype(T1)
+    V, D = valtype(T), derivtype(T)
     tp = tape(t)
-    out = TrackedReal{V1, D1, O1}(_convert(V1, value(t)), _convert(D1, deriv(t)), tp)
+    out = T(_convert(V, value(t)), _convert(D, deriv(t)), tp)
     record!(tp, SpecialInstruction, convert, t, out)
     return out
 end
@@ -281,9 +286,8 @@ function Base.convert(::Type{R}, t::T) where {R <: Real, T <: TrackedReal}
     throw(ArgumentError("Converting an instance of $T to $R is not defined. Please use `ReverseDiff.value` instead."))
 end
 function Base.convert(::Type{T}, x::R) where {T <: TrackedReal, R <: Real}
-    return TrackedReal{valtype(T), derivtype(T), origintype(T)}(
-        convert(valtype(T), value(x)),
-    )
+    S = trackedtype(T)
+    return S(convert(valtype(S), value(x)))
 end
 
 # wrapping cuts the tracked value off its tape

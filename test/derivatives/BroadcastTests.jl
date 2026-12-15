@@ -283,6 +283,14 @@ end
 
     tape = ReverseDiff.GradientTape(u -> sum(exp.(TrackedReal[u[1], u[2]])), a)
     @test ReverseDiff.gradient!(tape, [0.5, 1.5]) ≈ exp.([0.5, 1.5])
+
+    # a comprehension joins `zero(u[1])`, which keeps `u`'s origin type, and `abs2(u[1])`,
+    # which has none, to an eltype with a free origin (#340)
+    f = u -> sum(u .* [i == 1 ? zero(u[1]) : abs2(u[1]) for i in 1:2])
+    @test ReverseDiff.gradient(f, a) == [4.0, 1.0]
+    tape = ReverseDiff.GradientTape(f, a)
+    @test ReverseDiff.gradient!(tape, [0.5, 1.5]) == [1.5, 0.25]
+    @test ReverseDiff.gradient!(ReverseDiff.compile(tape), [0.5, 1.5]) == [1.5, 0.25]
 end
 
 @testset "functions constant in their argument" begin
