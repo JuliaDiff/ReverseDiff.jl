@@ -125,9 +125,6 @@ value(D::Diagonal) = Diagonal(value(D.diag))
 @inline derivtype(::Type{TrackedReal{V, D, O}}) where {V, D, O} = D
 @inline derivtype(::Type{TrackedArray{V, D, N, VA, DA}}) where {V, D, VA, DA, N} = D
 
-@inline origintype(t::TrackedReal) = origintype(typeof(t))
-@inline origintype(::Type{TrackedReal{V, D, O}}) where {V, D, O} = O
-
 # the concrete type of a conversion to `T`. An eltype such as `typejoin`'s leaves parameters
 # open, which default as in `track`.
 @inline trackedtype(::Type{TrackedReal{V, D, O}}) where {V, D, O} = TrackedReal{V, D, O}
@@ -253,16 +250,13 @@ capture(t::AbstractArray) = istracked(t) ? map!(capture, similar(t), t) : copy(t
 ########################
 
 _convert(::Type{R}, t::TrackedReal) where {R <: Real} = R(value(t))
-_convert(::Type{R}, t::Real) where {R <: TrackedReal} = R(t)
 _convert(::Type{R}, t::Real) where {R <: Real} = R(t)
 _convert(::Type{R}, t::TrackedReal) where {R <: TrackedReal} = R(t)
 
 # recording a instruction for this preserves the line of references back to the origin's deriv
 function Base.convert(::Type{T1}, t::T2) where {T1 <: TrackedReal, T2 <: TrackedReal}
-    T = trackedtype(T1)
-    V, D = valtype(T), derivtype(T)
     tp = tape(t)
-    out = T(_convert(V, value(t)), _convert(D, deriv(t)), tp)
+    out = trackedtype(T1)(value(t), deriv(t), tp)
     record!(tp, SpecialInstruction, convert, t, out)
     return out
 end
@@ -285,10 +279,7 @@ Base.convert(::Type{Real}, t::T) where {T <: TrackedReal} = t
 function Base.convert(::Type{R}, t::T) where {R <: Real, T <: TrackedReal}
     throw(ArgumentError("Converting an instance of $T to $R is not defined. Please use `ReverseDiff.value` instead."))
 end
-function Base.convert(::Type{T}, x::R) where {T <: TrackedReal, R <: Real}
-    S = trackedtype(T)
-    return S(convert(valtype(S), value(x)))
-end
+Base.convert(::Type{T}, x::R) where {T <: TrackedReal, R <: Real} = trackedtype(T)(x)
 
 # wrapping cuts the tracked value off its tape
 function Base.convert(::Type{<:TrackedReal}, ::Dual{<:Any, <:TrackedReal})

@@ -606,17 +606,20 @@ instr = first(recorded)
 @test convert(typeof(ta1), ta1) === ta1
 
 # parameters an eltype such as `typejoin`'s leaves open default as in `track`
-for (open, concrete) in (
-        (TrackedReal{BigInt, Float64}, TrackedReal{BigInt, Float64, Nothing}),
-        (TrackedReal{BigInt}, TrackedReal{BigInt, BigInt, Nothing}),
-    )
-    @test convert(open, 1) isa concrete
-    @test samefields(convert(open, 1), concrete(1))
+for (open, D) in ((TrackedReal{BigFloat, Float64}, Float64), (TrackedReal{BigFloat}, BigFloat))
+    local out
+    out = convert(open, 1)
+    @test out isa TrackedReal{BigFloat, D, Nothing}
+    @test samefields(out, TrackedReal(big(1.0), zero(D)))
+    out = convert(open, ta1)
+    @test out isa TrackedReal{BigFloat, D, Nothing}
+    @test samefields(out, TrackedReal(big(varr[1]), D(darr[1]), tp))
 end
 @test convert(TrackedReal{Float64}, ta1) === ta1
 @test convert(TrackedReal, ta1) === ta1
-@test convert(TrackedReal{BigFloat}, ta1) isa TrackedReal{BigFloat, BigFloat, Nothing}
-@test samefields(convert(TrackedReal{BigFloat}, ta1), TrackedReal(big(varr[1]), big(darr[1]), tp))
+
+# an untracked field cannot hold a tracked value
+@test_throws ArgumentError convert(TrackedReal{Float64, Float64, Nothing}, TrackedReal(ta1, 0.0))
 
 @test promote_type(T, Bool) === T
 @test promote_type(T, Int32) === T
