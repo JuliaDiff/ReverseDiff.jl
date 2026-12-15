@@ -730,9 +730,9 @@ strong_zero_nested_known(x) = sum(abs2, x ./ [2.0, 4.0]) + sum(abs2, x .* [3.0, 
     # a nonzero seed keeps a genuine singularity
     @test ReverseDiff.gradient(x -> sum(sqrt.(x)), [0.0, 1.0]) == [Inf, 0.5]
 
-    # a fused broadcast leaves the partials to ForwardDiff, which forms `1 + 0 * Inf` itself
-    # (unless its `nansafe_mode` is enabled)
-    @test isnan(only(ReverseDiff.gradient(strong_zero_fused, [0.0])))
+    # a fused broadcast leaves the partials to ForwardDiff, whose `nansafe_mode` is enabled
+    # in the tests
+    @test ReverseDiff.gradient(strong_zero_fused, [0.0]) == [1.0]
 
     # the seed `x[1]` of `sqrt`'s partials is zero, but its derivative is not
     H = [0.0 0.5 0.25; 0.5 0.0 0.0; 0.25 0.0 0.0]
