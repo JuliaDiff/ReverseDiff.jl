@@ -82,6 +82,13 @@ function remove_not_tracked(b::Broadcasted{style}) where {style}
     return Broadcasted{style}(remove_not_tracked(b.f), remove_not_tracked.(b.args), b.axes)
 end
 
+# `∇broadcast` seeds one partial for a whole argument. An array with both tracked
+# and constant elements needs the scalar rules to keep its constants unseeded.
+canseedbroadcast(x) = true
+canseedbroadcast(x::TrackedReal) = hastape(x)
+canseedbroadcast(x::TrackedArray) = hastape(x)
+canseedbroadcast(x::AbstractArray) = !istracked(x) || all(hastape, x)
+
 function Base.copy(_bc::Broadcasted{<:TrackedStyle})
     bc = remove_not_tracked(_bc)
     # scalars take the scalar derivative rules. Ask the axes, since `TrackedStyle{Any}` carries
@@ -93,7 +100,7 @@ function Base.copy(_bc::Broadcasted{<:TrackedStyle})
     f, args = flattened_bc.f, flattened_bc.args
     # only the arguments are seeded, not e.g. a closure's captures, a `TrackedArray` holds
     # only `Real`s, and the derivatives have to hold the arguments' perturbations
-    if !mayhidetracked(_bc)
+    if !mayhidetracked(_bc) && all(canseedbroadcast, args) === true
         vals = map(value, args)
         D = mapreduce(getouttype, promote_type, args)
         if Broadcast.combine_eltypes(f, vals) <: Real && all(v -> holdsperturbations(D, v), vals)

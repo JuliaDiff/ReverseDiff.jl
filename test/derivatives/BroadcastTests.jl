@@ -285,6 +285,35 @@ end
     @test ReverseDiff.gradient!(tape, [0.5, 1.5]) ≈ exp.([0.5, 1.5])
 end
 
+@testset "broadcast with both tracked and constant elements" begin
+    x = [1.0, 2.0, 4.0]
+    y = [5.0, 2.5, 0.25]
+    f(a) = sum(((t, d) -> t - sqrt(d)).(a, [zero(a[1]), a[2], a[3]]))
+    df(a) = [1.0, 1 - 0.5 / sqrt(a[2]), 1 - 0.5 / sqrt(a[3])]
+
+    function g(a)
+        r = [i == j ? zero(a[1]) : abs2(a[i] - a[j]) for i in eachindex(a), j in eachindex(a)]
+        return sum(((t, d) -> t - d^0.3).(a, r))
+    end
+    function dg(a)
+        return [
+            length(a) - 1.2 * sum(sign(a[i] - a[j]) * abs(a[i] - a[j])^(-0.4) for j in eachindex(a) if i != j)
+                for i in eachindex(a)
+        ]
+    end
+
+    for (fun, grad) in ((f, df), (g, dg))
+        @test ReverseDiff.gradient(fun, x) ≈ grad(x)
+        tape = ReverseDiff.GradientTape(fun, x)
+        @test ReverseDiff.gradient!(tape, y) ≈ grad(y)
+        @test ReverseDiff.gradient!(ReverseDiff.compile(tape), y) ≈ grad(y)
+    end
+    @test ReverseDiff.gradient(f, [1.0, 0.0, 4.0]) == [1.0, -Inf, 0.75]
+    @test ReverseDiff.gradient(a -> sum(((t, d) -> t - sqrt(d)).(a, zero(a[1]))), x) == ones(3)
+    @test ReverseDiff.gradient(a -> sum(((t, d) -> t - sqrt(d)).(a, fill(zero(a[1]), 3))), x) == ones(3)
+    @test ReverseDiff.gradient(a -> sum(((t, d) -> t - sqrt(d)).(a, Real[0.0, a[2], a[3]])), x) ≈ df(x)
+end
+
 @testset "functions constant in their argument" begin
     a = rand(3)
 
