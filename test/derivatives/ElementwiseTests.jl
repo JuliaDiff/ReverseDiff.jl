@@ -1,3 +1,5 @@
+using StaticArrays: SMatrix, SVector
+
 include("elementwise_utils.jl")
 
 for f in DiffTests.NUMBER_TO_NUMBER_FUNCS
@@ -63,6 +65,31 @@ end
         w = [0.2, 0.9]
         @test ReverseDiff.gradient!(tape, w) ≈ ∇f(w...)
     end
+end
+
+@testset "`map` over a tracked array and a static array" begin
+    c = SVector(1.0, 2.0)
+    x = [3.0, 4.0]
+    @test ReverseDiff.gradient(t -> sum(map(+, t, c)), x) == [1, 1]
+    @test ReverseDiff.gradient(t -> sum(map(+, c, t)), x) == [1, 1]
+
+    for (f, ∇f) in (
+            (t -> sum(map(/, t, c)), t -> 1 ./ c),
+            (t -> sum(map(/, c, t)), t -> -c ./ t .^ 2),
+        )
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, x))
+        w = [2.0, 3.0]
+        @test ReverseDiff.gradient!(tape, w) ≈ ∇f(w)
+    end
+
+    tp = InstructionTape()
+    t = track(x, tp)
+    @test map(isless, t, c) == map(isless, x, c)
+    @test map(isless, c, t) == map(isless, c, x)
+    @test isempty(take_recorded!(tp))
+
+    m = SMatrix{2, 2}(1.0, 2.0, 3.0, 4.0)
+    @test ReverseDiff.gradient(t -> sum(map(*, t, m)), ones(2, 2)) == m
 end
 
 @testset "`map` over arrays of different lengths" begin
