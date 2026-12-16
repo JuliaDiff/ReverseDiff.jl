@@ -568,7 +568,8 @@ track!(t::TrackedReal, x::Real) = (value!(t, x); unseed!(t); t)
 
 function track!(t::AbstractArray{TrackedReal{D, D, Nothing}}, x::AbstractArray, tp::InstructionTape) where {D}
     for i in eachindex(t)
-        t[i] = track(x[i], D, tp)
+        # drops the tape of a tracked `x[i]` unless `D` is tracked
+        t[i] = track(_convert(D, x[i]), D, tp)
     end
     return t
 end
