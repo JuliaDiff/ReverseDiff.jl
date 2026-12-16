@@ -336,6 +336,21 @@ end
     @test ReverseDiff.gradient!(tape, [1.5, 2.5]) == [1.0, 1.0]
 end
 
+@testset "widened results have concretely typed values" begin
+    a = [-1.0, 2.0]
+    @test relureal.(track(copy(a), InstructionTape())) isa TrackedArray{Float64}
+    @test relureal.(track([-1.0, -2.0], InstructionTape())) isa TrackedArray{Float64}
+
+    # Julia 1.10 infers this fused broadcast as `Real`
+    fused(a, b, c, d, e, h) = @. muladd(0.1, h, muladd(-2, d - e, muladd(-1.5, b - c, a)))
+    tp = InstructionTape()
+    @test fused(ntuple(i -> track(i .* a, tp), 6)...) isa TrackedArray{Float64}
+
+    # `\` takes its element type from the right-hand side's
+    f(x) = sum(lu([2x[1] x[1]; x[1] 3x[1]]) \ fused(x, 2x, 3x, 4x, 5x, 6x))
+    @test ReverseDiff.gradient(f, [1.5, 2.5]) ≈ ForwardDiff.gradient(f, [1.5, 2.5])
+end
+
 @testset "the cached partials have a concrete element type" begin
     # one 16 B `Dual` per element besides the output's value and derivative, where boxed
     # partials would take far more
