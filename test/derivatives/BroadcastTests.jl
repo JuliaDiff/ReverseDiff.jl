@@ -285,6 +285,46 @@ end
     @test ReverseDiff.gradient!(tape, [0.5, 1.5]) ≈ exp.([0.5, 1.5])
 end
 
+@testset "an array of `TrackedReal`s with constants and an open element type (#340)" begin
+    a, b = [1.0, 2.0], [0.5, 1.5]
+    # each array with its eltype and the gradient of `sum(u .* exp.(r(u)))`
+    for (r, T, grad) in (
+            (
+                u -> [i == 1 ? zero(u[1]) : abs2(u[1]) for i in 1:2],
+                TrackedReal{Float64, Float64},
+                u -> [1 + 2 * u[1] * u[2] * exp(u[1]^2), exp(u[1]^2)],
+            ),
+            (
+                u -> [i == 1 ? TrackedReal(1.0, big(0.0)) : abs2(u[1]) for i in 1:2],
+                TrackedReal{Float64, <:Real, Nothing},
+                u -> [exp(1) + 2 * u[1] * u[2] * exp(u[1]^2), exp(u[1]^2)],
+            ),
+            (
+                u -> [i == 1 ? zero(u[1]) : big(1.0) * u[1] for i in 1:2],
+                TrackedReal{<:Real, Float64},
+                u -> [1 + u[2] * exp(u[1]), exp(u[1])],
+            ),
+            (
+                u -> TrackedReal[zero(u[1]), u[2]],
+                TrackedReal,
+                u -> [1, (1 + u[2]) * exp(u[2])],
+            ),
+        )
+        @test eltype(r(track(a))) == T
+
+        f = u -> sum(((x, y) -> x * exp(y)).(u, r(u)))
+        @test ReverseDiff.gradient(f, a) ≈ grad(a)
+        tape = ReverseDiff.GradientTape(f, a)
+        @test ReverseDiff.gradient!(tape, b) ≈ grad(b)
+        @test ReverseDiff.gradient!(ReverseDiff.compile(tape), b) ≈ grad(b)
+    end
+
+    # a constant the caller still holds does not accumulate derivatives
+    c = TrackedReal(3.0, 0.0)
+    @test ReverseDiff.gradient(u -> sum(u .* [c, u[1] * u[2]]), a) == [7.0, 4.0]
+    @test deriv(c) == 0
+end
+
 @testset "functions constant in their argument" begin
     a = rand(3)
 
