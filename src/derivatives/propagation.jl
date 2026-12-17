@@ -109,7 +109,8 @@ end
 @inline getpartial(::Type, x::Real, p) = zero(x)
 
 # a partial known in closed form: the argument collects `op(seed, args...)` per element, with
-# `args` naming broadcast arguments. `op` meets the seed, so `/` forms no reciprocal.
+# `args` naming broadcast arguments. `op` meets the seed, so `/` forms no reciprocal, and treats
+# a zero seed as a strong zero.
 struct Contract{Op, A <: Tuple}
     op::Op
     args::A
@@ -122,36 +123,36 @@ _elem(v::AbstractArray, i) = v[i]
 _contract(e::Contract, seed, i, vals) = e.op(seed, map(v -> _elem(v, i), vals)...)
 
 function diffresult_increment_deriv!(
-        ::Type{T}, input::AbstractArray, x::AbstractArray,
+        ::Type{T}, input::AbstractArray, seed::AbstractArray,
         results::AbstractArray, p::Int
     ) where {T}
-    for i in eachindex(x, results)
-        increment_deriv!(input, x[i] * getpartial(T, results[i], p), i)
+    for i in eachindex(seed, results)
+        increment_deriv!(input, strong_mul(getpartial(T, results[i], p), seed[i]), i)
     end
     return nothing
 end
 
 function diffresult_increment_deriv!(
-        ::Type{T}, input::AbstractArray, x::AbstractArray,
+        ::Type{T}, input::AbstractArray, seed::AbstractArray,
         results::AbstractArray, p::Int,
         bound::CartesianIndex
     ) where {T}
-    axes(x) == axes(results) ||
-        throw(DimensionMismatch("`x` and `results` must have the same indices"))
-    for (xi, r, i) in zip(x, results, CartesianIndices(size(x)))
-        increment_deriv!(input, xi * getpartial(T, r, p), min(bound, i))
+    axes(seed) == axes(results) ||
+        throw(DimensionMismatch("`seed` and `results` must have the same indices"))
+    for (s, r, i) in zip(seed, results, CartesianIndices(size(seed)))
+        increment_deriv!(input, strong_mul(getpartial(T, r, p), s), min(bound, i))
     end
     return nothing
 end
 
 function diffresult_increment_deriv!(
-        ::Type{T}, input::TrackedReal, x::AbstractArray,
+        ::Type{T}, input::TrackedReal, seed::AbstractArray,
         results::AbstractArray, p::Int, ::Nothing
     ) where {T}
-    inds = eachindex(x, results)
+    inds = eachindex(seed, results)
     isempty(inds) && return nothing
     pull_deriv!(input)
-    input.deriv += sum(i -> x[i] * getpartial(T, results[i], p), inds)
+    input.deriv += sum(i -> strong_mul(getpartial(T, results[i], p), seed[i]), inds)
     push_deriv!(input)
     return nothing
 end
@@ -161,32 +162,32 @@ end
 #############################
 
 function contract_increment_deriv!(
-        input::AbstractArray, x::AbstractArray, e::Contract,
+        input::AbstractArray, seed::AbstractArray, e::Contract,
         args::Tuple
     )
-    for i in eachindex(input, x)
-        increment_deriv!(input, _contract(e, x[i], i, args), i)
+    for i in eachindex(input, seed)
+        increment_deriv!(input, _contract(e, seed[i], i, args), i)
     end
     return nothing
 end
 
 function contract_increment_deriv!(
-        input::AbstractArray, x::AbstractArray, e::Contract,
+        input::AbstractArray, seed::AbstractArray, e::Contract,
         args::Tuple, bound::CartesianIndex
     )
-    for i in CartesianIndices(size(x))
-        increment_deriv!(input, _contract(e, x[i], i, args), min(bound, i))
+    for i in CartesianIndices(size(seed))
+        increment_deriv!(input, _contract(e, seed[i], i, args), min(bound, i))
     end
     return nothing
 end
 
 function contract_increment_deriv!(
-        input::TrackedReal, x::AbstractArray, e::Contract,
+        input::TrackedReal, seed::AbstractArray, e::Contract,
         args::Tuple, ::Nothing
     )
-    if !isempty(x)
+    if !isempty(seed)
         pull_deriv!(input)
-        input.deriv += sum(i -> _contract(e, x[i], i, args), eachindex(x))
+        input.deriv += sum(i -> _contract(e, seed[i], i, args), eachindex(seed))
         push_deriv!(input)
     end
     return nothing

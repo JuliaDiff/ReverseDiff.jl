@@ -33,21 +33,22 @@ end
     UPSTREAM_INTERNALS = (
         # `Base` and `Base.Broadcast`
         :AbstractArrayStyle, :Broadcasted, :DefaultArrayStyle, :LogicalIndex, :RefValue,
-        :combine_eltypes, :deepcopy_internal, :flatten, :instantiate, :print_array, :promote_op,
-        :result_style, :rtoldefault,
+        :broadcasted, :combine_eltypes, :deepcopy_internal, :flatten, :instantiate, :print_array,
+        :promote_op, :result_style, :rtoldefault,
         # `DiffResults`
         :DiffResult, :GradientResult, :ImmutableDiffResult, :derivative, :gradient, :gradient!,
         :hessian, :jacobian,
         # `DiffRules`, `ForwardDiff` and `FunctionWrappers`
         :diffrules, :Dual, :DualMismatchError, :Tag, :derivative!, :partials, :tagtype, :valtype,
-        :FunctionWrapper,
+        :≺, Symbol("@define_binary_dual_op"), :FunctionWrapper,
     )
     NONPUBLIC = (RD_INTERNALS..., UPSTREAM_INTERNALS...)
 
     for m in (ReverseDiff, STATISTICS_EXT)
         @testset "$(nameof(m))" begin
             @test ExplicitImports.check_no_implicit_imports(m) === nothing
-            @test ExplicitImports.check_no_stale_explicit_imports(m) === nothing
+            # `≺` is used only by the code `ForwardDiff.@define_binary_dual_op` generates
+            @test ExplicitImports.check_no_stale_explicit_imports(m; ignore = (:≺,)) === nothing
             @test ExplicitImports.check_no_self_qualified_accesses(m) === nothing
             @test ExplicitImports.check_all_qualified_accesses_via_owners(m) === nothing
             # `SVector` is exported by `StaticArrays` but owned by `StaticArraysCore`
