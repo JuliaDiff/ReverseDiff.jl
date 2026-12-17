@@ -23,6 +23,13 @@ index_bound(x::Any, ::AbstractArray{T, N}) where {T, N} = nothing
 
 index_bound(x::AbstractArray, ::AbstractArray{T, N}) where {T, N} = CartesianIndex{N}(ntuple(i -> size(x, i), Val(N)))
 
+# whether the element `t` of an array takes the derivative `x`; `istracked(array)` only promises
+# that an element *may* be tracked
+@inline accumulates(t, x) = istracked(t)
+# in a nested reverse pass, a number without a tape is a constant of the outer differentiation,
+# whose derivative type may not fit `x`
+@inline accumulates(t::TrackedReal, ::TrackedReal) = hastape(t)
+
 ###################
 # increment_deriv #
 ###################
@@ -30,16 +37,15 @@ index_bound(x::AbstractArray, ::AbstractArray{T, N}) where {T, N} = CartesianInd
 @inline increment_deriv!(t::TrackedArray, x::AbstractArray, i) = (t.deriv[i] += x[i]; nothing)
 @inline increment_deriv!(t::TrackedArray, x::Real, i) = (t.deriv[i] += x; nothing)
 
-# `istracked(t)` only promises that an element *may* be tracked
 @inline function increment_deriv!(t::AbstractArray, x::AbstractArray, i)
-    ti = t[i]
-    istracked(ti) && increment_deriv!(ti, x[i])
+    ti, xi = t[i], x[i]
+    accumulates(ti, xi) && increment_deriv!(ti, xi)
     return nothing
 end
 
 @inline function increment_deriv!(t::AbstractArray, x::Real, i)
     ti = t[i]
-    istracked(ti) && increment_deriv!(ti, x)
+    accumulates(ti, x) && increment_deriv!(ti, x)
     return nothing
 end
 
@@ -64,16 +70,15 @@ end
 @inline decrement_deriv!(t::TrackedArray, x::AbstractArray, i) = (t.deriv[i] -= x[i]; nothing)
 @inline decrement_deriv!(t::TrackedArray, x::Real, i) = (t.deriv[i] -= x; nothing)
 
-# `istracked(t)` only promises that an element *may* be tracked
 @inline function decrement_deriv!(t::AbstractArray, x::AbstractArray, i)
-    ti = t[i]
-    istracked(ti) && decrement_deriv!(ti, x[i])
+    ti, xi = t[i], x[i]
+    accumulates(ti, xi) && decrement_deriv!(ti, xi)
     return nothing
 end
 
 @inline function decrement_deriv!(t::AbstractArray, x::Real, i)
     ti = t[i]
-    istracked(ti) && decrement_deriv!(ti, x)
+    accumulates(ti, x) && decrement_deriv!(ti, x)
     return nothing
 end
 

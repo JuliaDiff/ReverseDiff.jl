@@ -524,3 +524,18 @@ end
         @test ReverseDiff.gradient!(copied[1], [1.0, 2.0]) == [2.0, 4.0]
     end
 end
+
+@testset "constant arrays of tracked numbers in a nested gradient" begin
+    x = [1.0, 2.0]
+    # `similar` of an outer tracked array holds outer tracked numbers without a tape
+    constants(u) = copyto!(similar(u), [3.0, 5.0])
+    nested(f) = ReverseDiff.gradient(u -> sum(ReverseDiff.gradient(y -> f(y, constants(u)), u)), x)
+
+    @test nested((y, c) -> dot(y .* y, c)) == [6.0, 10.0]
+    @test nested((y, c) -> dot(c, y .* y)) == [6.0, 10.0]
+    @test nested((y, c) -> sum(transpose(c) * (y .* y))) == [6.0, 10.0]
+    @test nested((y, c) -> sum(y .* y .* c)) == [6.0, 10.0]
+    @test nested((y, c) -> sum(abs2, y - c)) == [2.0, 2.0]
+    # next to an element that the inner gradient differentiates
+    @test nested((y, c) -> dot(y .* y, ReverseDiff.TrackedReal[c[1], y[2]])) == [6.0, 12.0]
+end
