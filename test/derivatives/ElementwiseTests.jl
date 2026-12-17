@@ -1,4 +1,4 @@
-using StaticArrays: SMatrix, SVector
+using StaticArrays: StaticArrays, SMatrix, SVector, Size, StaticVector
 
 include("elementwise_utils.jl")
 
@@ -90,6 +90,62 @@ end
 
     m = SMatrix{2, 2}(1.0, 2.0, 3.0, 4.0)
     @test ReverseDiff.gradient(t -> sum(map(*, t, m)), ones(2, 2)) == m
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(t -> sum(map(/, m, t)), ones(2, 2)))
+    w = [1.0 2.0; 3.0 4.0]
+    @test ReverseDiff.gradient!(tape, w) ≈ -m ./ w .^ 2
+
+    g = ReverseDiff.@forward (a, b) -> a^2 * b
+    for (f, ∇f) in (
+            (t -> sum(map(g, t, c)), t -> 2 .* t .* c),
+            (t -> sum(map(g, c, t)), t -> c .^ 2),
+            # Run a unary `map` on the binary map's result.
+            (t -> sum(map(sin, map(*, t, c))), t -> c .* cos.(t .* c)),
+            # Static operands can contain tracked elements from the same tape.
+            (t -> sum(map(*, t, SVector(t[2], t[1]))), t -> 2 .* reverse(t)),
+            (t -> sum(map(*, SVector(t[2], t[1]), t)), t -> 2 .* reverse(t)),
+        )
+        @test ReverseDiff.gradient(f, x) ≈ ∇f(x)
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, x))
+        w = [2.0, 3.0]
+        @test ReverseDiff.gradient!(tape, w) ≈ ∇f(w)
+    end
+end
+
+struct ImmutableMapVector{T} <: StaticVector{2, T}
+    data::NTuple{2, T}
+end
+Base.getindex(v::ImmutableMapVector, i::Int) = v.data[i]
+Base.Tuple(v::ImmutableMapVector) = v.data
+StaticArrays.similar_type(::Type{ImmutableMapVector{T}}, ::Type{U}, ::Size{(2,)}) where {T, U} = ImmutableMapVector{U}
+
+@testset "`map` over a tracked array and a custom static vector" begin
+    v = ImmutableMapVector((2.0, 3.0))
+    f(t) = sum(map(/, v, t))
+    x = [5.0, 8.0]
+    w = [4.0, 6.0]
+    @test ReverseDiff.gradient(f, x) ≈ -v ./ x .^ 2
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, x))
+    @test ReverseDiff.gradient!(tape, w) ≈ -v ./ w .^ 2
+end
+
+@testset "`map` over a tracked array and a scalar" begin
+    x = [3.0, 4.0]
+    c = 2.0
+    for (f, ∇f) in (
+            (t -> sum(map(/, t, c)), t -> [1 / c, 0.0]),
+            (t -> sum(map(/, c, t)), t -> [-c / t[1]^2, 0.0]),
+        )
+        @test ReverseDiff.gradient(f, x) ≈ ∇f(x)
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, x))
+        w = [5.0, 6.0]
+        @test ReverseDiff.gradient!(tape, w) ≈ ∇f(w)
+    end
+
+    tp = InstructionTape()
+    t = track(x, tp)
+    @test map(isless, t, c) == map(isless, x, c)
+    @test map(isless, c, t) == map(isless, c, x)
+    @test isempty(take_recorded!(tp))
 end
 
 @testset "`map` over arrays of different lengths" begin
