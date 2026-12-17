@@ -525,17 +525,23 @@ end
     end
 end
 
-@testset "constant arrays of tracked numbers in a nested gradient" begin
+@testset "arrays of outer tracked numbers in a nested gradient (#45)" begin
     x = [1.0, 2.0]
-    # `similar` of an outer tracked array holds outer tracked numbers without a tape
-    constants(u) = copyto!(similar(u), [3.0, 5.0])
-    nested(f) = ReverseDiff.gradient(u -> sum(ReverseDiff.gradient(y -> f(y, constants(u)), u)), x)
+    nested(c) = ReverseDiff.gradient(u -> sum(ReverseDiff.gradient(y -> dot(y .* y, c(u)), u)), x)
+    nested_sub(c) = ReverseDiff.gradient(u -> sum(ReverseDiff.gradient(y -> sum(abs2, y - c(u)), u)), x)
 
-    @test nested((y, c) -> dot(y .* y, c)) == [6.0, 10.0]
-    @test nested((y, c) -> dot(c, y .* y)) == [6.0, 10.0]
-    @test nested((y, c) -> sum(transpose(c) * (y .* y))) == [6.0, 10.0]
-    @test nested((y, c) -> sum(y .* y .* c)) == [6.0, 10.0]
-    @test nested((y, c) -> sum(abs2, y - c)) == [2.0, 2.0]
-    # next to an element that the inner gradient differentiates
-    @test nested((y, c) -> dot(y .* y, ReverseDiff.TrackedReal[c[1], y[2]])) == [6.0, 12.0]
+    # constants in an array of plain numbers
+    @test nested(u -> [3.0, 5.0]) == [6.0, 10.0]
+    @test nested_sub(u -> [3.0, 5.0]) == [2.0, 2.0]
+
+    # tracked numbers without a tape can be constants, or depend on `u` like the gradient `u` of
+    # `h`, so they must not be taken for constants
+    constants(u) = copyto!(similar(u), [3.0, 5.0])
+    h(u) = z -> sum(z .* z .* u) / 2
+    dependent(u) = ReverseDiff.gradient!(similar(u), h(u), [1.0, 1.0])
+    for c in (constants, dependent)
+        @test_throws ArgumentError nested(c)
+        @test_throws "use an array of plain numbers instead" nested(c)
+        @test_throws "use an array of plain numbers instead" nested_sub(c)
+    end
 end
