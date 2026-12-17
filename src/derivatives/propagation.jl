@@ -23,6 +23,14 @@ index_bound(x::Any, ::AbstractArray{T, N}) where {T, N} = nothing
 
 index_bound(x::AbstractArray, ::AbstractArray{T, N}) where {T, N} = CartesianIndex{N}(ntuple(i -> size(x, i), Val(N)))
 
+convertderiv(::Type{D}, x::Real) where {D} = convert(D, x)
+convertderiv(::Type{D}, x::TrackedReal) where {D <: TrackedReal} = convert(D, x)
+# the number may depend on an enclosing differentiation even if it has no tape, so dropping the
+# derivative could silently give a wrong result (#45)
+function convertderiv(::Type{D}, ::TrackedReal) where {D}
+    throw(ArgumentError(LazyString("a nested differentiation cannot propagate a tracked derivative to a tracked number with derivative type ", D, ". If the number is a constant, e.g. in an array created with `similar` from an argument of the enclosing differentiation, use an array of plain numbers instead (see https://github.com/JuliaDiff/ReverseDiff.jl/issues/45)")))
+end
+
 ###################
 # increment_deriv #
 ###################
@@ -52,7 +60,7 @@ end
 
 function increment_deriv!(t::TrackedReal, x::Real)
     pull_deriv!(t)
-    t.deriv += convert(typeof(t.deriv), x)
+    t.deriv += convertderiv(typeof(t.deriv), x)
     push_deriv!(t)
     return nothing
 end
@@ -86,7 +94,7 @@ end
 
 function decrement_deriv!(t::TrackedReal, x::Real)
     pull_deriv!(t)
-    t.deriv -= convert(typeof(t.deriv), x)
+    t.deriv -= convertderiv(typeof(t.deriv), x)
     push_deriv!(t)
     return nothing
 end
