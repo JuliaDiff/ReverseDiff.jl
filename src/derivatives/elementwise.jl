@@ -82,15 +82,10 @@ function Base.map(f::ForwardOptimize{F}, x::TrackedArray{X, D}) where {F, X, D}
     return out
 end
 
-# The forward pass overwrites the cached results, including for custom `StaticArray`
-# types that preserve their immutable container when `map` changes the element type.
+# The forward pass writes into the results, which a static array may reject.
 function replayable_map(f, x, y)
     results = map(f, x, y)
-    buffer = writable(results)
-    if buffer === results && results isa StaticArray
-        return replayable(results, eltype(results))
-    end
-    return buffer
+    return replayable(results, eltype(results))
 end
 
 # An array of `TrackedReal`s is differentiated like a `TrackedArray`.
