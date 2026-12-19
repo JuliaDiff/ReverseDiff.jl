@@ -1,3 +1,7 @@
+# `StaticArray` resolves the overlap with StaticArrays' `map` methods.
+# Mixed scalar and array arguments use Base's iterator fallback and the scalar rules.
+const MAP_ARRAY_TYPES = (:AbstractArray, :StaticArray)
+
 #####################
 # SkipOptimized map #
 #####################
@@ -9,21 +13,13 @@ for f in SKIPPED_UNARY_SCALAR_FUNCS
     @eval @inline Base.map(f::typeof($f), t::TrackedArray) = map(SkipOptimize(f), t)
 end
 
-for f in SKIPPED_BINARY_SCALAR_FUNCS
+const SkippedBinary = Union{(typeof(getfield(Base, f)) for f in SKIPPED_BINARY_SCALAR_FUNCS)...}
+
+@inline Base.map(f::SkippedBinary, x::TrackedArray, y::TrackedArray) = map(SkipOptimize(f), x, y)
+for A in MAP_ARRAY_TYPES
     @eval begin
-        @inline Base.map(f::typeof($f), x::TrackedArray, y::TrackedArray) = map(SkipOptimize(f), x, y)
-    end
-    for A in ARRAY_TYPES
-        @eval begin
-            @inline Base.map(f::typeof($f), x::$A, y::TrackedArray) = map(SkipOptimize(f), x, y)
-            @inline Base.map(f::typeof($f), x::TrackedArray, y::$A) = map(SkipOptimize(f), x, y)
-        end
-    end
-    for R in REAL_TYPES
-        @eval begin
-            @inline Base.map(f::typeof($f), x::$R, y::TrackedArray) = map(SkipOptimize(f), x, y)
-            @inline Base.map(f::typeof($f), x::TrackedArray, y::$R) = map(SkipOptimize(f), x, y)
-        end
+        @inline Base.map(f::SkippedBinary, x::$A, y::TrackedArray) = map(SkipOptimize(f), x, y)
+        @inline Base.map(f::SkippedBinary, x::TrackedArray, y::$A) = map(SkipOptimize(f), x, y)
     end
 end
 
@@ -33,16 +29,10 @@ end
 @inline Base.map(f::SkipOptimize{F}, t::TrackedArray) where {F} = map(f.f, value(t))
 
 @inline Base.map(f::SkipOptimize{F}, x::TrackedArray, y::TrackedArray) where {F} = map(f.f, value(x), value(y))
-for A in ARRAY_TYPES
+for A in MAP_ARRAY_TYPES
     @eval begin
         @inline Base.map(f::SkipOptimize{F}, x::$A, y::TrackedArray) where {F} = map(f.f, value(x), value(y))
         @inline Base.map(f::SkipOptimize{F}, x::TrackedArray, y::$A) where {F} = map(f.f, value(x), value(y))
-    end
-end
-for R in REAL_TYPES
-    @eval begin
-        @inline Base.map(f::SkipOptimize{F}, x::$R, y::TrackedArray) where {F} = map(f.f, value(x), value(y))
-        @inline Base.map(f::SkipOptimize{F}, x::TrackedArray, y::$R) where {F} = map(f.f, value(x), value(y))
     end
 end
 
@@ -53,28 +43,27 @@ end
 # dispatch #
 #----------#
 
-for (M, f, arity) in DiffRules.diffrules(; filter_modules = nothing)
-    if !(isdefined(@__MODULE__, M) && isdefined(getfield(@__MODULE__, M), f))
-        @warn "$M.$f is not available and hence rule for it can not be defined"
-        continue  # Skip rules for methods not defined in the current scope
+const ForwardBinary = let types = Type[]
+    for (M, f, arity) in DiffRules.diffrules(; filter_modules = nothing)
+        if !(isdefined(@__MODULE__, M) && isdefined(getfield(@__MODULE__, M), f))
+            @warn "$M.$f is not available and hence rule for it can not be defined"
+            continue  # Skip rules for methods not defined in the current scope
+        end
+        if arity == 1
+            @eval @inline Base.map(f::typeof($M.$f), t::TrackedArray) = map(ForwardOptimize(f), t)
+        elseif arity == 2
+            (M, f) in SKIPPED_DIFFRULES && continue
+            push!(types, typeof(getfield(getfield(@__MODULE__, M), f)))
+        end
     end
-    if arity == 1
-        @eval @inline Base.map(f::typeof($M.$f), t::TrackedArray) = map(ForwardOptimize(f), t)
-    elseif arity == 2
-        (M, f) in SKIPPED_DIFFRULES && continue
-        @eval @inline Base.map(f::typeof($M.$f), x::TrackedArray, y::TrackedArray) = map(ForwardOptimize(f), x, y)
-        for A in ARRAY_TYPES
-            @eval begin
-                @inline Base.map(f::typeof($M.$f), x::$A, y::TrackedArray) = map(ForwardOptimize(f), x, y)
-                @inline Base.map(f::typeof($M.$f), x::TrackedArray, y::$A) = map(ForwardOptimize(f), x, y)
-            end
-        end
-        for R in REAL_TYPES
-            @eval begin
-                @inline Base.map(f::typeof($M.$f), x::$R, y::TrackedArray) = map(ForwardOptimize(f), x, y)
-                @inline Base.map(f::typeof($M.$f), x::TrackedArray, y::$R) = map(ForwardOptimize(f), x, y)
-            end
-        end
+    Union{types...}
+end
+
+@inline Base.map(f::ForwardBinary, x::TrackedArray, y::TrackedArray) = map(ForwardOptimize(f), x, y)
+for A in MAP_ARRAY_TYPES
+    @eval begin
+        @inline Base.map(f::ForwardBinary, x::$A, y::TrackedArray) = map(ForwardOptimize(f), x, y)
+        @inline Base.map(f::ForwardBinary, x::TrackedArray, y::$A) = map(ForwardOptimize(f), x, y)
     end
 end
 
@@ -93,8 +82,14 @@ function Base.map(f::ForwardOptimize{F}, x::TrackedArray{X, D}) where {F, X, D}
     return out
 end
 
-# an array of `TrackedReal`s is differentiated like a `TrackedArray`
-for A in ARRAY_TYPES
+# The forward pass writes into the results, which a static array may reject.
+function replayable_map(f, x, y)
+    results = map(f, x, y)
+    return replayable(results, eltype(results))
+end
+
+# An array of `TrackedReal`s is differentiated like a `TrackedArray`.
+for A in MAP_ARRAY_TYPES
     @eval function Base.map(f::ForwardOptimize{F}, x::TrackedArray{X, D}, y::$A) where {F, X, D}
         if istracked(y)
             return record_map(f, x, y, D)
@@ -103,7 +98,7 @@ for A in ARRAY_TYPES
         df = (vx, vy) -> let vy = vy
             ForwardDiff.gradient!(result, s -> f.f(s[1], vy), SVector(vx))
         end
-        results = map(df, value(x), value(y))
+        results = replayable_map(df, value(x), value(y))
         tp = tape(x)
         out = track(map(DiffResults.value, results), D, tp)
         cache = (results, df, index_bound(x, out), index_bound(y, out))
@@ -118,7 +113,7 @@ for A in ARRAY_TYPES
         df = (vx, vy) -> let vx = vx
             ForwardDiff.gradient!(result, s -> f.f(vx, s[1]), SVector(vy))
         end
-        results = map(df, value(x), value(y))
+        results = replayable_map(df, value(x), value(y))
         tp = tape(y)
         out = track(map(DiffResults.value, results), D, tp)
         cache = (results, df, index_bound(x, out), index_bound(y, out))
@@ -133,7 +128,7 @@ Base.map(f::ForwardOptimize{F}, x::TrackedArray{X, D}, y::TrackedArray{Y, D}) wh
 function record_map(f::ForwardOptimize, x, y, ::Type{D}) where {D}
     result = DiffResults.GradientResult(SVector(zero(D), zero(D)))
     df = (vx, vy) -> ForwardDiff.gradient!(result, s -> f.f(s[1], s[2]), SVector(vx, vy))
-    results = map(df, value(x), value(y))
+    results = replayable_map(df, value(x), value(y))
     tp = tape(x, y)
     out = track(map(DiffResults.value, results), D, tp)
     cache = (results, df, index_bound(x, out), index_bound(y, out))
