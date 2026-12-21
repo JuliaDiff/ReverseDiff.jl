@@ -48,11 +48,12 @@ const ForwardUnary, ForwardBinary = let unary = Type[], binary = Type[]
             @warn "$M.$f is not available and hence rule for it can not be defined"
             continue  # Skip rules for methods not defined in the current scope
         end
+        (M, f) in SKIPPED_DIFFRULES && continue
+        F = typeof(getfield(getfield(@__MODULE__, M), f))
         if arity == 1
-            push!(unary, typeof(getfield(getfield(@__MODULE__, M), f)))
+            push!(unary, F)
         elseif arity == 2
-            (M, f) in SKIPPED_DIFFRULES && continue
-            push!(binary, typeof(getfield(getfield(@__MODULE__, M), f)))
+            push!(binary, F)
         end
     end
     Union{unary...}, Union{binary...}
