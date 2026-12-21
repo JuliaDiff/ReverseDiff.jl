@@ -197,3 +197,20 @@ end
     end
     @test isempty(take_recorded!(tp))
 end
+
+
+# zero (co)tangents are strong zeros, as in ChainRulesCore's `@scalar_rule`
+strong_zero_map(x) = sum(x + 0 * map(sqrt, x))
+strong_zero_map_untracked(x) = sum(x + 0 * map(/, x, [0.0, 1.0]))
+strong_zero_map_tracked(x) = sum(x + 0 * map(/, x, x .- [1.0, 2.0]))
+strong_zero_map_nested(x) = x[1] * sum(map(sqrt, x[2:3]))
+
+@testset "zero (co)tangents are strong zeros" begin
+    test_strong_zero_gradient(strong_zero_map, [0.0, 1.0], [1.0, 1.0])
+    test_strong_zero_gradient(strong_zero_map_untracked, [1.0, 1.0], [1.0, 1.0])
+    test_strong_zero_gradient(strong_zero_map_tracked, [1.0, 2.0], [1.0, 1.0]; x0 = [3.0, 4.0])
+
+    # the seed `x[1]` of `sqrt`'s partials is zero, but its derivative is not
+    H = [0.0 0.5 0.25; 0.5 0.0 0.0; 0.25 0.0 0.0]
+    test_strong_zero_hessian(strong_zero_map_nested, [0.0, 1.0, 4.0], H)
+end

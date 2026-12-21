@@ -33,9 +33,9 @@ end
         input = instruction.input
         input_deriv = deriv(input)
         inv_input_value = inv(value(input))
-        k = deriv(output) * value(output)
+        k = strong_mul(value(output), deriv(output))
         for i in 1:size(input_deriv, 1), j in 1:size(input_deriv, 2)
-            input_deriv[i, j] += k * inv_input_value[j, i]
+            input_deriv[i, j] += strong_mul(inv_input_value[j, i], k)
         end
     end
     unseed!(output)
@@ -65,8 +65,8 @@ end
     output = instruction.output
     output_value, output_deriv = value(output), deriv(output)
     output_tmp1, output_tmp2 = instruction.cache
-    mul!(output_tmp1, output_deriv, adjoint(output_value))
-    mul!(output_tmp2, adjoint(output_value), output_tmp1)
+    seed_mul!(output_tmp1, output_deriv, adjoint(output_value))
+    mul_seed!(output_tmp2, adjoint(output_value), output_tmp1)
     decrement_deriv!(instruction.input, output_tmp2)
     unseed!(output)
     return nothing

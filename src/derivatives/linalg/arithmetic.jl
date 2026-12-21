@@ -154,6 +154,68 @@ function structured_mul!(
     return C
 end
 
+# `structured_mul!` of a seed `S` and partials `P`, with zero seed entries as strong zeros. Only
+# entries that may hold a weak product are revisited.
+function seed_mul!(C, S, P)
+    structured_mul!(C, S, P)
+    strongfix!((i, j, c) -> strong_entry(S, P, i, j, c), C)
+    return C
+end
+function mul_seed!(C, P, S)
+    structured_mul!(C, P, S)
+    strongfix!((i, j, c) -> strong_entry(transpose(S), transpose(P), j, i, c), C)
+    return C
+end
+
+# entry `(i, j)` of `S * P`, computed as `c` and kept unless row `i` of `S` has a zero
+strong_entry(S::Number, P, i, j, c) = strong_mul(P[i, j], S)
+strong_entry(S::AbstractVector, P, i, j, c) = strong_mul(P[1, j], S[i])
+function strong_entry(S::AbstractMatrix, P, i, j, c)
+    s = view(S, i, :)
+    if any(haszero, s)
+        return sum(Broadcast.instantiate(Broadcast.broadcasted(strong_mul, view(P, :, j), s)))
+    else
+        return c
+    end
+end
+
+strongfix!(entry, C::AbstractVector) = strongfix!(entry, reshape(C, :, 1))
+function strongfix!(entry, C::AbstractMatrix)
+    for j in axes(C, 2), i in axes(C, 1)
+        c = C[i, j]
+        if mayholdweak(c)
+            C[i, j] = entry(i, j, c)
+        end
+    end
+    return nothing
+end
+function strongfix!(entry, C::Diagonal)
+    for i in eachindex(C.diag)
+        c = C.diag[i]
+        if mayholdweak(c)
+            C.diag[i] = entry(i, i, c)
+        end
+    end
+    return nothing
+end
+strongfix!(
+    entry, C::Union{UpperTriangular, LowerTriangular, UnitUpperTriangular, UnitLowerTriangular},
+) = strongfix!(entry, parent(C))
+
+# whether `c` may hold a weak product with a zero seed. `0 * Inf` and `0 * NaN` leave a value or
+# partial non-finite (`isfinite` of a `Dual` checks only its value), but an enclosing reverse
+# pass differentiates the products a `TrackedReal` recorded, which have to be strong.
+mayholdweak(x::Real) = !isfinite(x)
+mayholdweak(d::Dual) = mayholdweak(d.value) || any(mayholdweak, d.partials.values)
+mayholdweak(::TrackedReal) = true
+
+# whether `s` is a zero seed, or a `Dual` one with a zero component: its products with a partial
+# are strong zeros, or have strong zeros in their partials. A `TrackedReal`'s products are made
+# strong by the reverse pass that differentiates them.
+haszero(s::Real) = iszero(s)
+haszero(s::Dual) = haszero(s.value) || any(haszero, s.partials.values)
+haszero(s::TrackedReal) = haszero(value(s))
+
 # recording pass #
 #----------------#
 
@@ -281,12 +343,12 @@ function reverse_mul!(output, output_deriv, a, b, a_tmp, b_tmp)
             # involve outer-products of vectors, for such functions, the target
             # a_temp is a vector, but when b is a matrix, we cannot multiply into a vector,
             # so need to reshape memory to look like matrix (see PositiveFactorizations.jl)
-            increment_deriv!(a, structured_mul!(reshape(a_tmp, :, 1), output_deriv, transpose(value(b))))
+            increment_deriv!(a, seed_mul!(reshape(a_tmp, :, 1), output_deriv, transpose(value(b))))
         else
-            increment_deriv!(a, structured_mul!(a_tmp, output_deriv, transpose(value(b))))
+            increment_deriv!(a, seed_mul!(a_tmp, output_deriv, transpose(value(b))))
         end
     end
-    istracked(b) && increment_deriv!(b, structured_mul!(b_tmp, transpose(value(a)), output_deriv))
+    istracked(b) && increment_deriv!(b, mul_seed!(b_tmp, transpose(value(a)), output_deriv))
     return nothing
 end
 

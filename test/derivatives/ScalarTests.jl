@@ -177,3 +177,23 @@ for f in ReverseDiff.SKIPPED_BINARY_SCALAR_FUNCS
     test_println("SKIPPED_BINARY_SCALAR_FUNCS", f)
     test_skip(eval(f), a, b, tp)
 end
+
+
+# zero (co)tangents are strong zeros, as in ChainRulesCore's `@scalar_rule`
+@testset "zero (co)tangents are strong zeros" begin
+    # an unused intermediate still has its instruction replayed
+    test_strong_zero_gradient(x -> (sqrt(x[1]); x[1]), [0.0], [1.0])
+    test_strong_zero_gradient(x -> x[1] + 0 * sqrt(x[1]), [0.0], [1.0])
+    test_strong_zero_gradient(x -> x[1] + 0 * (x[1] / x[2]), [1.0, 0.0], [1.0, 0.0])
+    test_strong_zero_gradient(x -> x[1] + 0 * (x[1] / 0.0), [1.0], [1.0])
+    test_strong_zero_gradient(x -> x[1] + 0 * (1.0 / x[2]), [1.0, 0.0], [1.0, 0.0])
+
+    # a nonzero seed keeps a genuine singularity
+    @test ReverseDiff.gradient(x -> sqrt(x[1]), [0.0]) == [Inf]
+
+    @test ReverseDiff.jacobian(x -> [x[1], sqrt(x[2])], [1.0, 0.0]) == [1.0 0.0; 0.0 Inf]
+    test_strong_zero_hessian(x -> x[1]^2 + 0 * sqrt(x[2]), [1.0, 0.0], [2.0 0.0; 0.0 0.0])
+
+    # the seed `x[1]` of `sqrt`'s partial is zero, but its derivative is not
+    test_strong_zero_hessian(x -> x[1] * sqrt(x[2]), [0.0, 1.0], [0.0 0.5; 0.5 0.0])
+end
