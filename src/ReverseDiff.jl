@@ -13,7 +13,7 @@ using MacroTools: MacroTools
 using NaNMath: NaNMath
 using Random: Random
 using SpecialFunctions: SpecialFunctions
-using StaticArrays: StaticArrays, SArray, SVector, StaticArray, StaticMatrix, similar_type
+using StaticArrays: SArray, SVector, StaticArray, StaticMatrix, similar_type
 
 # Not all operations will be valid over all of these types, but that's okay; such cases
 # will simply error when they hit the original operation in the overloaded definition.

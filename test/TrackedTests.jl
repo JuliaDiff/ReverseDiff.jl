@@ -570,8 +570,21 @@ trs = Any[tr, ta[1], ta[2]]
 
 @test ReverseDiff.capture(ta) === ta
 @test ReverseDiff.capture(tr) === v
+@test ReverseDiff.capture(TrackedReal(tr, tr)) === v
+@test ReverseDiff.capture(TrackedReal(ta[1], tr)) isa eltype(ta)
 @test samefields(ReverseDiff.capture(ta[1]), ta[1])
 @test all(map(samefields, ReverseDiff.capture(trs), Any[v, ta[1], ta[2]]))
+
+# an array that only holds `TrackedReal`s keeps its eltype, and elements without a tape are copied
+for T in (TrackedReal, TrackedReal{<:Real, Float64}, TrackedReal{Float64, Float64})
+    local xs, captured
+    xs = T[tr, ta[1]]
+    captured = ReverseDiff.capture(xs)
+    @test captured isa Vector{T}
+    @test captured[1] !== tr
+    @test samefields(captured[1], TrackedReal(v, zero(d)))
+    @test captured[2] === xs[2]
+end
 
 ########################
 # Conversion/Promotion #
@@ -604,6 +617,12 @@ instr = first(recorded)
 @test convert(typeof(tr), tr) === tr
 @test convert(typeof(ta), ta) === ta
 @test convert(typeof(ta1), ta1) === ta1
+
+# an untracked field cannot hold a tracked number without dropping its tape
+@test_throws ArgumentError convert(typeof(tr), TrackedReal(ta1, 0.0))
+@test_throws ArgumentError convert(typeof(tr), TrackedReal(1.0, ta1))
+@test_throws ArgumentError ReverseDiff.increment_deriv!(TrackedReal(1.0, 0.0), ta1)
+@test_throws ArgumentError ReverseDiff.decrement_deriv!(TrackedReal(1.0, 0.0), ta1)
 
 @test promote_type(T, Bool) === T
 @test promote_type(T, Int32) === T
@@ -886,10 +905,15 @@ trs = similar(ta)
 tp2 = InstructionTape()
 @test isa(trs, Vector{eltype(ta)})
 trs = similar(ta, TrackedReal{Float64, Float64, Nothing})
-track!(trs, ta, tp2)
+track!(trs, varr, tp2)
 for i in eachindex(trs)
     @test samefields(trs[i], track(varr[i], tp2))
 end
+track!(trs, [1, 2, 3], tp2)
+@test all(i -> samefields(trs[i], track(Float64(i), tp2)), 1:3)
+@test isempty(take_recorded!(tp2))
+# the tape of a tracked output must not be dropped
+@test_throws ArgumentError track!(trs, ta, tp2)
 
 ###################
 # Pretty Printing #

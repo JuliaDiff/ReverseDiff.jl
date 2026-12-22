@@ -285,6 +285,46 @@ end
     @test ReverseDiff.gradient!(tape, [0.5, 1.5]) ≈ exp.([0.5, 1.5])
 end
 
+@testset "an array of `TrackedReal`s with constants and an open element type (#340)" begin
+    a, b = [1.0, 2.0], [0.5, 1.5]
+    # each array with its eltype and the gradient of `sum(u .* exp.(r(u)))`
+    for (r, T, grad) in (
+            (
+                u -> [i == 1 ? zero(u[1]) : abs2(u[1]) for i in 1:2],
+                TrackedReal{Float64, Float64},
+                u -> [1 + 2 * u[1] * u[2] * exp(u[1]^2), exp(u[1]^2)],
+            ),
+            (
+                u -> [i == 1 ? TrackedReal(1.0, big(0.0)) : abs2(u[1]) for i in 1:2],
+                TrackedReal{Float64, <:Real, Nothing},
+                u -> [exp(1) + 2 * u[1] * u[2] * exp(u[1]^2), exp(u[1]^2)],
+            ),
+            (
+                u -> [i == 1 ? zero(u[1]) : big(1.0) * u[1] for i in 1:2],
+                TrackedReal{<:Real, Float64},
+                u -> [1 + u[2] * exp(u[1]), exp(u[1])],
+            ),
+            (
+                u -> TrackedReal[zero(u[1]), u[2]],
+                TrackedReal,
+                u -> [1, (1 + u[2]) * exp(u[2])],
+            ),
+        )
+        @test eltype(r(track(a))) == T
+
+        f = u -> sum(((x, y) -> x * exp(y)).(u, r(u)))
+        @test ReverseDiff.gradient(f, a) ≈ grad(a)
+        tape = ReverseDiff.GradientTape(f, a)
+        @test ReverseDiff.gradient!(tape, b) ≈ grad(b)
+        @test ReverseDiff.gradient!(ReverseDiff.compile(tape), b) ≈ grad(b)
+    end
+
+    # a constant the caller still holds does not accumulate derivatives
+    c = TrackedReal(3.0, 0.0)
+    @test ReverseDiff.gradient(u -> sum(u .* [c, u[1] * u[2]]), a) == [7.0, 4.0]
+    @test deriv(c) == 0
+end
+
 @testset "functions constant in their argument" begin
     a = rand(3)
 
@@ -334,6 +374,21 @@ end
     @test ReverseDiff.gradient(x -> sum(relureal.(x)), a) == [0.0, 1.0]
     tape = ReverseDiff.GradientTape(x -> sum(relureal.(x)), [-1.0, -2.0])
     @test ReverseDiff.gradient!(tape, [1.5, 2.5]) == [1.0, 1.0]
+end
+
+@testset "widened results have concretely typed values" begin
+    a = [-1.0, 2.0]
+    @test relureal.(track(copy(a), InstructionTape())) isa TrackedArray{Float64}
+    @test relureal.(track([-1.0, -2.0], InstructionTape())) isa TrackedArray{Float64}
+
+    # Julia 1.10 infers this fused broadcast as `Real`
+    fused(a, b, c, d, e, h) = @. muladd(0.1, h, muladd(-2, d - e, muladd(-1.5, b - c, a)))
+    tp = InstructionTape()
+    @test fused(ntuple(i -> track(i .* a, tp), 6)...) isa TrackedArray{Float64}
+
+    # `\` takes its element type from the right-hand side's
+    f(x) = sum(lu([2x[1] x[1]; x[1] 3x[1]]) \ fused(x, 2x, 3x, 4x, 5x, 6x))
+    @test ReverseDiff.gradient(f, [1.5, 2.5]) ≈ ForwardDiff.gradient(f, [1.5, 2.5])
 end
 
 @testset "the cached partials have a concrete element type" begin

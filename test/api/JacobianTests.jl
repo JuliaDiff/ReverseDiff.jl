@@ -315,3 +315,18 @@ end
     # an element that is not a number has no single derivative to seed
     @test_throws ArgumentError ReverseDiff.jacobian(x -> [x, x], [1.0, 2.0])
 end
+
+@testset "a tracked output of an enclosing differentiation" begin
+    x = [3.0]
+    # `∂y/∂x` is the original output if `f!` reads it, and `2x` if `f!` overwrites it
+    read!(y, x) = (y[1] = y[1] * x[1]; nothing)
+    overwrite!(y, x) = (y[1] = x[1]^2; nothing)
+    for (f!, grad) in ((read!, [4.0]), (overwrite!, [6.0]))
+        @test ReverseDiff.gradient(u -> u[1] * sum(ReverseDiff.jacobian(f!, [u[1] * 1], x)), [2.0]) == grad
+        # an untracked config cannot hold the output, and must not silently drop its tape
+        cfg = ReverseDiff.JacobianConfig([2.0], x)
+        @test_throws ArgumentError ReverseDiff.gradient(
+            u -> u[1] * sum(ReverseDiff.jacobian(f!, [u[1] * 1], x, cfg)), [2.0]
+        )
+    end
+end

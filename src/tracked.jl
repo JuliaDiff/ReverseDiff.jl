@@ -240,24 +240,23 @@ unseed!(x::AbstractArray, i) = unseed!(x[i])
 # the function barrier of `record!`, which just pushes `t` to the tape and always returns
 # `nothing`. It enables us to not waste time updating constants during
 # `forward_pass!`/`reverse_pass!`.
-capture(t::TrackedReal) = ifelse(hastape(t), t, value(t))
+# a nested constant is unwrapped completely, since its derivative has nowhere to go
+capture(t::TrackedReal) = hastape(t) ? t : capture(value(t))
 capture(t::TrackedArray) = t
+# such an array cannot hold plain values, so elements without a tape are copied
+capture(t::AbstractArray{<:TrackedReal}) =
+    map!(x -> hastape(x) ? x : typeof(x)(value(x)), similar(t), t)
 capture(t::AbstractArray) = istracked(t) ? map!(capture, similar(t), t) : copy(t)
 
 ########################
 # Conversion/Promotion #
 ########################
 
-_convert(::Type{R}, t::TrackedReal) where {R <: Real} = R(value(t))
-_convert(::Type{R}, t::Real) where {R <: TrackedReal} = R(t)
-_convert(::Type{R}, t::Real) where {R <: Real} = R(t)
-_convert(::Type{R}, t::TrackedReal) where {R <: TrackedReal} = R(t)
-
 # recording a instruction for this preserves the line of references back to the origin's deriv
 function Base.convert(::Type{T1}, t::T2) where {T1 <: TrackedReal, T2 <: TrackedReal}
     V1, D1, O1 = valtype(T1), derivtype(T1), origintype(T1)
     tp = tape(t)
-    out = TrackedReal{V1, D1, O1}(_convert(V1, value(t)), _convert(D1, deriv(t)), tp)
+    out = TrackedReal{V1, D1, O1}(value(t), deriv(t), tp)
     record!(tp, SpecialInstruction, convert, t, out)
     return out
 end
@@ -573,7 +572,8 @@ track!(t::TrackedReal, x::Real) = (value!(t, x); unseed!(t); t)
 
 function track!(t::AbstractArray{TrackedReal{D, D, Nothing}}, x::AbstractArray, tp::InstructionTape) where {D}
     for i in eachindex(t)
-        t[i] = track(x[i], D, tp)
+        # converted first, which keeps the conversion off the tape
+        t[i] = track(convert(D, x[i]), D, tp)
     end
     return t
 end

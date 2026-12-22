@@ -256,17 +256,22 @@ end
 
 # the cache carries what the replay needs: `df` to recompute the stored partials, or, where
 # they are known already, `vf` for the values alone
-function replaycache(::Type{T}, results::AbstractArray, df, _, _) where {T}
+function replaycache(::Type{T}, results::AbstractArray, df, _, _, ::Type{D}) where {T, D}
     E = eltype(results)
-    # a widened `E`, such as `Any` or a `Dual` with free parameters, bounds the values by `Real`
-    V = isconcretetype(E) ? ForwardDiff.valtype(T, E) : Real
+    # a widened `E`, such as `Any` or a `Dual` with free parameters, says nothing about the
+    # values. `D` makes room for a replay that leaves a constant branch such as `0`.
+    V = if isconcretetype(E)
+        ForwardDiff.valtype(T, E)
+    else
+        mapreduce(y -> typeof(ForwardDiff.value(T, y)), promote_type, results; init = D)
+    end
     return df, map!(y -> ForwardDiff.value(T, y), similar(results, V), results)
 end
-replaycache(::Type, ::KnownPartials, _, vf, vals) = (vf, broadcast(vf, vals...))
+replaycache(::Type, ::KnownPartials, _, vf, vals, ::Type) = (vf, broadcast(vf, vals...))
 
 @inline function recordresults(::Type{T}, results, df, vf, targs, vals) where {T}
     D = mapreduce(getouttype, promote_type, targs)
-    replayf, outvalue = replaycache(T, results, df, vf, vals)
+    replayf, outvalue = replaycache(T, results, df, vf, vals, D)
     tp = tape(targs...)
     out = track(outvalue, D, tp)
     _, positions, n = trackedslots(targs)
