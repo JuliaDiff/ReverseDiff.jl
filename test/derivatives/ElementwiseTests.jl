@@ -185,14 +185,18 @@ end
     tp = InstructionTape()
     at, bt = track(a, tp), track(b, tp)
 
+    # Base's fallback would also give untracked results through the scalar rules, so check the dispatch too
     for fsym in ReverseDiff.SKIPPED_UNARY_SCALAR_FUNCS
         f = eval(fsym)
         @test map(f, at) == map(f, a)
+        @test which(map, Tuple{typeof(f), typeof(at)}).module === ReverseDiff
     end
     for fsym in ReverseDiff.SKIPPED_BINARY_SCALAR_FUNCS
         f = eval(fsym)
         for (x, y) in ((at, bt), (a, bt), (at, b), (c, bt), (at, c))
             @test map(f, x, y) == map(f, ReverseDiff.value(x), ReverseDiff.value(y))
+            (x isa Real || y isa Real) && continue  # mixed scalar/array arguments use Base's fallback
+            @test which(map, Tuple{typeof(f), typeof(x), typeof(y)}).module === ReverseDiff
         end
     end
     @test isempty(take_recorded!(tp))

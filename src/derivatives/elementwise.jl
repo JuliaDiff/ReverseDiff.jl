@@ -9,11 +9,10 @@ const MAP_ARRAY_TYPES = (:AbstractArray, :StaticArray)
 # dispatch #
 #----------#
 
-for f in SKIPPED_UNARY_SCALAR_FUNCS
-    @eval @inline Base.map(f::typeof($f), t::TrackedArray) = map(SkipOptimize(f), t)
-end
-
+const SkippedUnary = Union{(typeof(getfield(Base, f)) for f in SKIPPED_UNARY_SCALAR_FUNCS)...}
 const SkippedBinary = Union{(typeof(getfield(Base, f)) for f in SKIPPED_BINARY_SCALAR_FUNCS)...}
+
+@inline Base.map(f::SkippedUnary, t::TrackedArray) = map(SkipOptimize(f), t)
 
 @inline Base.map(f::SkippedBinary, x::TrackedArray, y::TrackedArray) = map(SkipOptimize(f), x, y)
 for A in MAP_ARRAY_TYPES
@@ -43,21 +42,24 @@ end
 # dispatch #
 #----------#
 
-const ForwardBinary = let types = Type[]
+const ForwardUnary, ForwardBinary = let unary = Type[], binary = Type[]
     for (M, f, arity) in DiffRules.diffrules(; filter_modules = nothing)
         if !(isdefined(@__MODULE__, M) && isdefined(getfield(@__MODULE__, M), f))
             @warn "$M.$f is not available and hence rule for it can not be defined"
             continue  # Skip rules for methods not defined in the current scope
         end
+        (M, f) in SKIPPED_DIFFRULES && continue
+        F = typeof(getfield(getfield(@__MODULE__, M), f))
         if arity == 1
-            @eval @inline Base.map(f::typeof($M.$f), t::TrackedArray) = map(ForwardOptimize(f), t)
+            push!(unary, F)
         elseif arity == 2
-            (M, f) in SKIPPED_DIFFRULES && continue
-            push!(types, typeof(getfield(getfield(@__MODULE__, M), f)))
+            push!(binary, F)
         end
     end
-    Union{types...}
+    Union{unary...}, Union{binary...}
 end
+
+@inline Base.map(f::ForwardUnary, t::TrackedArray) = map(ForwardOptimize(f), t)
 
 @inline Base.map(f::ForwardBinary, x::TrackedArray, y::TrackedArray) = map(ForwardOptimize(f), x, y)
 for A in MAP_ARRAY_TYPES
