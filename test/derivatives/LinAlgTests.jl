@@ -438,7 +438,8 @@ strong_zero_nested_dot(x) = x[1] * dot(x[2:3], [2.0, 3.0])
 strong_zero_nested_mul(x) = sum(view(reshape(x[1:4], 2, 2) * sqrt.(reshape(x[5:8], 2, 2)), :, 1))
 # linear: the seed of `x` is constant, so its derivatives are zeros that meet the `Inf`
 strong_zero_nested_const(x) = dot([1.0, 2.0], [Inf 1.0; 2.0 3.0] * x)
-# the seed `x[1]` is zero only when the tape is replayed
+# the seed `x[1]` is zero only when the tape is replayed. The scalar `*` needs ForwardDiff's
+# `nansafe_mode`, since ForwardDiff forms its partials and the enclosing derivative is `Inf`.
 strong_zero_nested_replay(x) = x[1] * sum(reshape(x[2:3] .^ 2, 1, 2) * [Inf 1.0; 1.0 1.0])
 
 @testset "zero (co)tangents are strong zeros" begin
