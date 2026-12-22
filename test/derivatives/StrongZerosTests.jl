@@ -64,6 +64,7 @@ end
     for Q in (P, ones(2, 2))
         @test allocated(seed_mul!, C, S, Q) == 0
         @test allocated(mul_seed!, C, Q, S) == 0
+        @test allocated(mul_seed!, zeros(2), Q, [0.0, 1.0]) == 0
     end
     # an empty sum
     @test seed_mul!(ones(2, 2), zeros(2, 0), zeros(0, 2)) == zeros(2, 2)

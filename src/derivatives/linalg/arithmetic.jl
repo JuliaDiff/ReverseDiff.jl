@@ -191,10 +191,9 @@ end
 # Replace the stored entries of `C` that may hold a weak product. `0 * Inf` and `0 * NaN` leave
 # an entry that is not finite. An enclosing reverse pass differentiates and replays the products
 # that `TrackedReal`s record, so there every entry is set, and `C` may still be uninitialized.
-strong_entries!(entry::F, C::AbstractVector) where {F} = strong_entries!(entry, reshape(C, :, 1))
 strong_entries!(entry::F, C::Diagonal) where {F} = strong_entries!((i, _) -> entry(i, i), C.diag)
 strong_entries!(entry::F, C::TriangularMatrix) where {F} = strong_entries!(entry, parent(C))
-function strong_entries!(entry::F, C::AbstractMatrix) where {F}
+function strong_entries!(entry::F, C::AbstractVecOrMat) where {F}
     for j in axes(C, 2), i in axes(C, 1)
         if holdstracked(eltype(C)) || !allfinite(C[i, j])
             C[i, j] = entry(i, j)
