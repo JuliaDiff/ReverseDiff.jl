@@ -92,11 +92,11 @@ end
     output = instruction.output
     output_deriv = deriv(output)
     if istracked(a)
-        map!(x -> strong_mul(x, output_deriv), b_tmp, value(b))
+        map!(x -> strong_mul(output_deriv, x), b_tmp, value(b))
         increment_deriv!(a, b_tmp)
     end
     if istracked(b)
-        map!(x -> strong_mul(x, output_deriv), a_tmp, value(a))
+        map!(x -> strong_mul(output_deriv, x), a_tmp, value(a))
         increment_deriv!(b, a_tmp)
     end
     unseed!(output)

@@ -178,7 +178,6 @@ for f in ReverseDiff.SKIPPED_BINARY_SCALAR_FUNCS
     test_skip(eval(f), a, b, tp)
 end
 
-
 # zero (co)tangents are strong zeros, as in ChainRulesCore's `@scalar_rule`
 @testset "zero (co)tangents are strong zeros" begin
     # an unused intermediate still has its instruction replayed
@@ -196,4 +195,11 @@ end
 
     # the seed `x[1]` of `sqrt`'s partial is zero, but its derivative is not
     test_strong_zero_hessian(x -> x[1] * sqrt(x[2]), [0.0, 1.0], [0.0 0.5; 0.5 0.0])
+
+    # the seed of `exp` is `Inf`, but its partial does not depend on `x[2]`
+    f(x) = x[2]^2 + sqrt(exp(x[1]) - 1)
+    for H in (ReverseDiff.hessian(f, [0.0, 1.0]), ForwardDiff.jacobian(y -> ReverseDiff.gradient(f, y), [0.0, 1.0]))
+        @test H[1, 2] == H[2, 1] == 0
+        @test H[2, 2] == 2
+    end
 end

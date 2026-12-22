@@ -33,9 +33,10 @@ end
         input = instruction.input
         input_deriv = deriv(input)
         inv_input_value = inv(value(input))
-        k = strong_mul(value(output), deriv(output))
-        for i in 1:size(input_deriv, 1), j in 1:size(input_deriv, 2)
-            input_deriv[i, j] += strong_mul(inv_input_value[j, i], k)
+        k = strong_mul(deriv(output), value(output))
+        Base.require_one_based_indexing(input_deriv, inv_input_value)
+        for j in axes(input_deriv, 2), i in axes(input_deriv, 1)
+            input_deriv[i, j] += strong_mul(k, inv_input_value[j, i])
         end
     end
     unseed!(output)

@@ -202,9 +202,9 @@ knownpartial(::typeof(-), ::Val{1}, ::Tuple{RealOrArray, RealOrArray}) = Contrac
 knownpartial(::typeof(-), ::Val{2}, ::Tuple{RealOrArray, RealOrArray}) = Contract(-, ())
 
 knownpartial(::typeof(*), ::Val{1}, (x, y)::Tuple{RealOrArray, RealOrArray}) =
-    ifsameshape(Contract(strong_lmul, (Val(2),)), x, y)
+    ifsameshape(Contract(strong_mul, (Val(2),)), x, y)
 knownpartial(::typeof(*), ::Val{2}, (x, y)::Tuple{RealOrArray, RealOrArray}) =
-    ifsameshape(Contract(strong_lmul, (Val(1),)), x, y)
+    ifsameshape(Contract(strong_mul, (Val(1),)), x, y)
 # a denominator's partial `-x/y^2` is no argument of the broadcast
 knownpartial(::typeof(/), ::Val{1}, (x, y)::Tuple{RealOrArray, RealOrArray}) =
     ifsameshape(Contract(strong_div, (Val(2),)), x, y)

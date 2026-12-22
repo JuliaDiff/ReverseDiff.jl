@@ -127,7 +127,7 @@ function diffresult_increment_deriv!(
         results::AbstractArray, p::Int
     ) where {T}
     for i in eachindex(seed, results)
-        increment_deriv!(input, strong_mul(getpartial(T, results[i], p), seed[i]), i)
+        increment_deriv!(input, strong_mul(seed[i], getpartial(T, results[i], p)), i)
     end
     return nothing
 end
@@ -137,10 +137,12 @@ function diffresult_increment_deriv!(
         results::AbstractArray, p::Int,
         bound::CartesianIndex
     ) where {T}
+    # `bound` and the indices it clamps are 1-based
+    Base.require_one_based_indexing(input, seed)
     axes(seed) == axes(results) ||
         throw(DimensionMismatch("`seed` and `results` must have the same indices"))
-    for (s, r, i) in zip(seed, results, CartesianIndices(size(seed)))
-        increment_deriv!(input, strong_mul(getpartial(T, r, p), s), min(bound, i))
+    for (s, r, i) in zip(seed, results, CartesianIndices(seed))
+        increment_deriv!(input, strong_mul(s, getpartial(T, r, p)), min(bound, i))
     end
     return nothing
 end
@@ -152,7 +154,7 @@ function diffresult_increment_deriv!(
     inds = eachindex(seed, results)
     isempty(inds) && return nothing
     pull_deriv!(input)
-    input.deriv += sum(i -> strong_mul(getpartial(T, results[i], p), seed[i]), inds)
+    input.deriv += sum(i -> strong_mul(seed[i], getpartial(T, results[i], p)), inds)
     push_deriv!(input)
     return nothing
 end
@@ -175,7 +177,9 @@ function contract_increment_deriv!(
         input::AbstractArray, seed::AbstractArray, e::Contract,
         args::Tuple, bound::CartesianIndex
     )
-    for i in CartesianIndices(size(seed))
+    # `bound` and the indices it clamps are 1-based
+    Base.require_one_based_indexing(input, seed)
+    for i in CartesianIndices(seed)
         increment_deriv!(input, _contract(e, seed[i], i, args), min(bound, i))
     end
     return nothing

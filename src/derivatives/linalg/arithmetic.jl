@@ -133,6 +133,9 @@ mulargpullvalue!(x) = pull_value!(x)
 mulargpullvalue!(x::Adjoint) = pull_value!(adjoint(x))
 mulargpullvalue!(x::Transpose) = pull_value!(transpose(x))
 
+const TriangularMatrix =
+    Union{UpperTriangular, LowerTriangular, UnitUpperTriangular, UnitLowerTriangular}
+
 # derivatives w.r.t. structured matrices retain their structure
 function structured_mul!(
         C::AbstractVecOrMat,
@@ -145,76 +148,60 @@ function structured_mul!(C::Diagonal, A::AbstractVecOrMat, B::AbstractVecOrMat)
     map!(dot, C.diag, eachcol(adjoint(A)), eachcol(B))
     return C
 end
-function structured_mul!(
-        C::Union{UpperTriangular, LowerTriangular, UnitUpperTriangular, UnitLowerTriangular},
-        A::AbstractVecOrMat,
-        B::AbstractVecOrMat,
-    )
+function structured_mul!(C::TriangularMatrix, A::AbstractVecOrMat, B::AbstractVecOrMat)
     mul!(parent(C), A, B)
     return C
 end
 
-# `structured_mul!` of a seed `S` and partials `P`, with zero seed entries as strong zeros. Only
-# entries that may hold a weak product are revisited.
-function seed_mul!(C, S, P)
-    structured_mul!(C, S, P)
-    strongfix!((i, j, c) -> strong_entry(S, P, i, j, c), C)
-    return C
-end
-function mul_seed!(C, P, S)
-    structured_mul!(C, P, S)
-    strongfix!((i, j, c) -> strong_entry(transpose(S), transpose(P), j, i, c), C)
-    return C
-end
+# `structured_mul!` of a seed `S` and partials `P`, with zero seed entries as strong zeros
+seed_mul!(C, S, P) = strong_structured_mul!((i, j) -> strong_entry(S, P, i, j), C, S, P)
+mul_seed!(C, P, S) =
+    strong_structured_mul!((i, j) -> strong_entry(transpose(S), transpose(P), j, i), C, P, S)
 
-# entry `(i, j)` of `S * P`, computed as `c` and kept unless row `i` of `S` has a zero
-strong_entry(S::Number, P, i, j, c) = strong_mul(P[i, j], S)
-strong_entry(S::AbstractVector, P, i, j, c) = strong_mul(P[1, j], S[i])
-function strong_entry(S::AbstractMatrix, P, i, j, c)
-    s = view(S, i, :)
-    if any(haszero, s)
-        return sum(Broadcast.instantiate(Broadcast.broadcasted(strong_mul, view(P, :, j), s)))
-    else
-        return c
+# `entry(i, j)` is entry `(i, j)` of `A * B` with strong zeros
+function strong_structured_mul!(entry::F, C, A, B) where {F}
+    # the entries of `C` index `A` and `B`, too
+    Base.require_one_based_indexing(C, A, B)
+    if isempty(A) || isempty(B)
+        return structured_mul!(C, A, B)
     end
+    if !holdstracked(eltype(C))
+        structured_mul!(C, A, B)
+    end
+    strong_entries!(entry, C)
+    return C
 end
 
-strongfix!(entry, C::AbstractVector) = strongfix!(entry, reshape(C, :, 1))
-function strongfix!(entry, C::AbstractMatrix)
+holdstracked(::Type) = false
+holdstracked(::Type{<:TrackedReal}) = true
+holdstracked(::Type{<:Dual{<:Any, V}}) where {V} = holdstracked(V)
+
+# `isfinite` of a `Dual` checks only its value
+allfinite(x::Real) = isfinite(x)
+allfinite(d::Dual) = allfinite(d.value) && all(allfinite, d.partials.values)
+
+# entry `(i, j)` of `S * P`
+strong_entry(S::Number, P, i, j) = strong_mul(S, P[i, j])
+strong_entry(S::AbstractVector, P, i, j) = strong_mul(S[i], P[1, j])
+function strong_entry(S::AbstractMatrix, P, i, j)
+    s, p = view(S, i, :), view(P, :, j)
+    return sum(k -> strong_mul(s[k], p[k]), eachindex(s, p))
+end
+
+# Replace the stored entries of `C` that may hold a weak product. `0 * Inf` and `0 * NaN` leave
+# an entry that is not finite. An enclosing reverse pass differentiates and replays the products
+# that `TrackedReal`s record, so there every entry is set, and `C` may still be uninitialized.
+strong_entries!(entry::F, C::AbstractVector) where {F} = strong_entries!(entry, reshape(C, :, 1))
+strong_entries!(entry::F, C::Diagonal) where {F} = strong_entries!((i, _) -> entry(i, i), C.diag)
+strong_entries!(entry::F, C::TriangularMatrix) where {F} = strong_entries!(entry, parent(C))
+function strong_entries!(entry::F, C::AbstractMatrix) where {F}
     for j in axes(C, 2), i in axes(C, 1)
-        c = C[i, j]
-        if mayholdweak(c)
-            C[i, j] = entry(i, j, c)
+        if holdstracked(eltype(C)) || !allfinite(C[i, j])
+            C[i, j] = entry(i, j)
         end
     end
     return nothing
 end
-function strongfix!(entry, C::Diagonal)
-    for i in eachindex(C.diag)
-        c = C.diag[i]
-        if mayholdweak(c)
-            C.diag[i] = entry(i, i, c)
-        end
-    end
-    return nothing
-end
-strongfix!(
-    entry, C::Union{UpperTriangular, LowerTriangular, UnitUpperTriangular, UnitLowerTriangular},
-) = strongfix!(entry, parent(C))
-
-# whether `c` may hold a weak product with a zero seed. `0 * Inf` and `0 * NaN` leave a value or
-# partial non-finite (`isfinite` of a `Dual` checks only its value), but an enclosing reverse
-# pass differentiates the products a `TrackedReal` recorded, which have to be strong.
-mayholdweak(x::Real) = !isfinite(x)
-mayholdweak(d::Dual) = mayholdweak(d.value) || any(mayholdweak, d.partials.values)
-mayholdweak(::TrackedReal) = true
-
-# whether `s` is a zero seed, or a `Dual` one with a zero component: its products with a partial
-# are strong zeros, or have strong zeros in their partials. A `TrackedReal`'s products are made
-# strong by the reverse pass that differentiates them.
-haszero(s::Real) = iszero(s)
-haszero(s::Dual) = haszero(s.value) || any(haszero, s.partials.values)
-haszero(s::TrackedReal) = haszero(value(s))
 
 # recording pass #
 #----------------#

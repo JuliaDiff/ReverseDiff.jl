@@ -33,7 +33,7 @@ end
     UPSTREAM_INTERNALS = (
         # `Base` and `Base.Broadcast`
         :AbstractArrayStyle, :Broadcasted, :DefaultArrayStyle, :LogicalIndex, :RefValue,
-        :broadcasted, :combine_eltypes, :deepcopy_internal, :flatten, :instantiate, :print_array,
+        :combine_eltypes, :deepcopy_internal, :flatten, :instantiate, :print_array,
         :promote_op, :result_style, :rtoldefault,
         # `DiffResults`
         :DiffResult, :GradientResult, :ImmutableDiffResult, :derivative, :gradient, :gradient!,

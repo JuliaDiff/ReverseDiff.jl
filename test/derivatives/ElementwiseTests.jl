@@ -202,7 +202,6 @@ end
     @test isempty(take_recorded!(tp))
 end
 
-
 # zero (co)tangents are strong zeros, as in ChainRulesCore's `@scalar_rule`
 strong_zero_map(x) = sum(x + 0 * map(sqrt, x))
 strong_zero_map_untracked(x) = sum(x + 0 * map(/, x, [0.0, 1.0]))
