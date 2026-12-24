@@ -78,11 +78,13 @@ end
 
 @inline (self::ForwardOptimize{F})(args...) where {F} = self.f(args...)
 
+# `V` can be abstract, so the results are stored with the types of the values
+
 # unary #
 #-------#
 
 @inline function (self::ForwardOptimize{F})(t::TrackedReal{V, D}) where {F, V, D}
-    T = promote_type(V, D)
+    T = promote_type(typeof(value(t)), D)
     result = DiffResult(zero(T), zero(T))
     result = ForwardDiff.derivative!(result, self.f, value(t))
     tp = tape(t)
@@ -96,7 +98,7 @@ end
 #--------#
 
 @inline function (self::ForwardOptimize{F})(a::TrackedReal{V1, D}, b::TrackedReal{V2, D}) where {F, V1, V2, D}
-    T = promote_type(V1, V2, D)
+    T = promote_type(typeof(value(a)), typeof(value(b)), D)
     result = DiffResults.GradientResult(SVector(zero(T), zero(T)))
     result = ForwardDiff.gradient!(result, x -> self.f(x[1], x[2]), SVector(value(a), value(b)))
     tp = tape(a, b)
@@ -107,7 +109,7 @@ end
 end
 
 @inline function (self::ForwardOptimize{F})(x::Real, t::TrackedReal{V, D}) where {F, V, D}
-    T = promote_type(typeof(x), V, D)
+    T = promote_type(typeof(x), typeof(value(t)), D)
     result = DiffResult(zero(T), zero(T))
     result = ForwardDiff.derivative!(result, vt -> self.f(x, vt), value(t))
     tp = tape(t)
@@ -119,7 +121,7 @@ end
 end
 
 @inline function (self::ForwardOptimize{F})(t::TrackedReal{V, D}, x::Real) where {F, V, D}
-    T = promote_type(typeof(x), V, D)
+    T = promote_type(typeof(x), typeof(value(t)), D)
     result = DiffResult(zero(T), zero(T))
     result = ForwardDiff.derivative!(result, vt -> self.f(vt, x), value(t))
     tp = tape(t)

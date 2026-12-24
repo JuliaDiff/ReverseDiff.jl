@@ -177,3 +177,21 @@ for f in ReverseDiff.SKIPPED_BINARY_SCALAR_FUNCS
     test_println("SKIPPED_BINARY_SCALAR_FUNCS", f)
     test_skip(eval(f), a, b, tp)
 end
+
+# a tracked number whose value type is abstract, as promotion with `Real` gives
+@testset "abstract value type" begin
+    abstractly(t) = convert(promote_type(Real, typeof(t)), t)
+    @test valtype(abstractly(ReverseDiff.TrackedReal(a, 0.0, InstructionTape()))) === Real
+
+    x1, x2 = [0.3, 0.4], [0.7, 0.9]
+    for (f, ∇f) in (
+            (x -> log(abstractly(x[1])), x -> [1 / x[1], 0]),
+            (x -> abstractly(x[1]) * abstractly(x[2]), x -> [x[2], x[1]]),
+            (x -> abstractly(x[1]) / 2.5, x -> [1 / 2.5, 0]),
+            (x -> 2.5 / abstractly(x[1]), x -> [-2.5 / x[1]^2, 0]),
+        )
+        @test ReverseDiff.gradient(f, x1) ≈ ∇f(x1)
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, x2))
+        @test ReverseDiff.gradient!(tape, x1) ≈ ∇f(x1)
+    end
+end
