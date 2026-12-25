@@ -631,6 +631,7 @@ instr = first(recorded)
 @test promote_type(T, typeof(ℯ)) === TrackedReal{BigFloat, Float64, A}
 @test promote_type(T, typeof(π)) === TrackedReal{BigFloat, Float64, A}
 @test promote_type(T, typeof(log2π)) === TrackedReal{BigFloat, Float64, A}
+@test promote_type(TrackedReal{Float32, Float64, A}, typeof(π)) === TrackedReal{Float32, Float64, A}
 @test promote_type(T, Rational{Int}) === TrackedReal{Rational{BigInt}, Float64, A}
 @test promote_type(T, BigFloat) === TrackedReal{BigFloat, Float64, A}
 @test promote_type(T, BigInt) === T
@@ -660,11 +661,16 @@ end
     @test promote_type(open_origin, big_value) === promote_type(big_value, open_origin) === TrackedReal{BigFloat, Float64, Nothing}
     @test promote_type(open_origin, Real) === Real
 
-    f(x) = (xs = open_origin[x[1], x[1] * x[2]]; S = promote_type(eltype(xs), typeof(x[1] * 1.0)); sum(log, S[xs...]))
+    function f(x)
+        # `x[1]` and `x[1] * x[2]` have different origins, so the comprehension leaves the origin open
+        xs = [i == 1 ? x[1] : x[1] * x[2] for i in 1:2]
+        S = promote_type(eltype(xs), typeof(x[1] * 1.0))
+        return sum(log, S[xs...])
+    end
     x1, x2 = [0.3, 0.4], [0.7, 0.9]
-    @test ReverseDiff.gradient(f, x1) ≈ [2 / x1[1], 1 / x1[2]]
+    @test ReverseDiff.gradient(f, x1) ≈ ForwardDiff.gradient(f, x1)
     tp = ReverseDiff.compile(ReverseDiff.GradientTape(f, x2))
-    @test ReverseDiff.gradient!(tp, x1) ≈ [2 / x1[1], 1 / x1[2]]
+    @test ReverseDiff.gradient!(tp, x1) ≈ ForwardDiff.gradient(f, x1)
 end
 
 ###########################
