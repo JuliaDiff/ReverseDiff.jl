@@ -293,15 +293,18 @@ end
 Base.convert(::Type{T}, t::T) where {T <: TrackedReal} = t
 Base.convert(::Type{T}, t::T) where {T <: TrackedArray} = t
 
+# a tracked number needs a concrete value type, so there is no common tracked type otherwise
+promote_tracked(::Type{V}, ::Type{D}, ::Type{O}) where {V, D, O} = isconcretetype(V) ? TrackedReal{V, D, O} : Union{}
+
 for R in REAL_TYPES
     R === :Dual && continue # ForwardDiff.Dual is handled below
     @eval begin
         if isconcretetype($R) # issue ForwardDiff#322
-            Base.promote_rule(::Type{TrackedReal{V, D, O}}, ::Type{$R}) where {V, D, O} = TrackedReal{promote_type(V, $R), D, O}
-            Base.promote_rule(::Type{$R}, ::Type{TrackedReal{V, D, O}}) where {V, D, O} = TrackedReal{promote_type($R, V), D, O}
+            Base.promote_rule(::Type{TrackedReal{V, D, O}}, ::Type{$R}) where {V, D, O} = promote_tracked(promote_type(V, $R), D, O)
+            Base.promote_rule(::Type{$R}, ::Type{TrackedReal{V, D, O}}) where {V, D, O} = promote_tracked(promote_type($R, V), D, O)
         else
-            Base.promote_rule(::Type{TrackedReal{V, D, O}}, ::Type{R}) where {V, D, O, R <: $R} = TrackedReal{promote_type(V, R), D, O}
-            Base.promote_rule(::Type{R}, ::Type{TrackedReal{V, D, O}}) where {R <: $R, V, D, O} = TrackedReal{promote_type(R, V), D, O}
+            Base.promote_rule(::Type{TrackedReal{V, D, O}}, ::Type{R}) where {V, D, O, R <: $R} = promote_tracked(promote_type(V, R), D, O)
+            Base.promote_rule(::Type{R}, ::Type{TrackedReal{V, D, O}}) where {R <: $R, V, D, O} = promote_tracked(promote_type(R, V), D, O)
         end
     end
 end
@@ -313,7 +316,10 @@ Base.promote_rule(::Type{Dual{T, V1, N}}, ::Type{TrackedReal{V2, D, O}}) where {
 Base.promote_rule(::Type{TrackedReal{V1, D, O}}, ::Type{Dual{T, V2, N}}) where {V1, D, O, T, V2 <: TrackedReal, N} = Union{}
 Base.promote_rule(::Type{Dual{T, V1, N}}, ::Type{TrackedReal{V2, D, O}}) where {T, V1 <: TrackedReal, N, V2, D, O} = Union{}
 
-Base.promote_rule(::Type{TrackedReal{V1, D1, O1}}, ::Type{TrackedReal{V2, D2, O2}}) where {V1, V2, D1, D2, O1, O2} = TrackedReal{promote_type(V1, V2), promote_type(D1, D2), Nothing}
+Base.promote_rule(::Type{TrackedReal{V1, D1, O1}}, ::Type{TrackedReal{V2, D2, O2}}) where {V1, V2, D1, D2, O1, O2} = promote_tracked(promote_type(V1, V2), promote_type(D1, D2), Nothing)
+# the element type of an array of tracked numbers with different origins leaves the origin open
+Base.promote_rule(::Type{TrackedReal{V1, D1, O1}}, ::Type{TrackedReal{V2, D2}}) where {V1, V2, D1, D2, O1} = promote_tracked(promote_type(V1, V2), promote_type(D1, D2), Nothing)
+Base.promote_rule(::Type{TrackedReal{V1, D1}}, ::Type{TrackedReal{V2, D2}}) where {V1, V2, D1, D2} = promote_tracked(promote_type(V1, V2), promote_type(D1, D2), Nothing)
 
 ###########################
 # AbstractArray Interface #

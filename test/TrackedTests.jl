@@ -636,10 +636,36 @@ instr = first(recorded)
 @test promote_type(T, BigInt) === T
 @test promote_type(T, Float64) === TrackedReal{BigFloat, Float64, A}
 @test promote_type(T, AbstractFloat) === TrackedReal{BigFloat, Float64, A}
-@test promote_type(T, Real) === TrackedReal{Real, Float64, A}
+@test promote_type(T, Real) === Real
 @test promote_type(T, ForwardDiff.Dual{:tag, Float64, 1}) === TrackedReal{ForwardDiff.Dual{:tag, BigFloat, 1}, Float64, A}
 @test promote_type(T, TrackedReal{BigFloat, BigFloat, Nothing}) === TrackedReal{BigFloat, BigFloat, Nothing}
 @test promote_type(T, T) === T
+
+# no common tracked type with an abstract value type
+let abstract_value = TrackedReal{Real, Float64, A}
+    @test promote_type(abstract_value, BigInt) === Real
+    @test promote_type(BigInt, abstract_value) === Real
+    @test promote_type(abstract_value, T) === typejoin(abstract_value, T)
+end
+
+# the element type of an array of tracked numbers with different origins (#345)
+@testset "promotion with an open origin" begin
+    open_origin = TrackedReal{Float64, Float64}
+    closed = TrackedReal{Float64, Float64, Nothing}
+    for S in (closed, TrackedReal{Float64, Float64, A}, TrackedReal{Float32, Float64})
+        @test promote_type(open_origin, S) === closed
+        @test promote_type(S, open_origin) === closed
+    end
+    big_value = TrackedReal{BigFloat, Float64, A}
+    @test promote_type(open_origin, big_value) === promote_type(big_value, open_origin) === TrackedReal{BigFloat, Float64, Nothing}
+    @test promote_type(open_origin, Real) === Real
+
+    f(x) = (xs = open_origin[x[1], x[1] * x[2]]; S = promote_type(eltype(xs), typeof(x[1] * 1.0)); sum(log, S[xs...]))
+    x1, x2 = [0.3, 0.4], [0.7, 0.9]
+    @test ReverseDiff.gradient(f, x1) ≈ [2 / x1[1], 1 / x1[2]]
+    tp = ReverseDiff.compile(ReverseDiff.GradientTape(f, x2))
+    @test ReverseDiff.gradient!(tp, x1) ≈ [2 / x1[1], 1 / x1[2]]
+end
 
 ###########################
 # AbstractArray Interface #
