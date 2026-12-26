@@ -299,6 +299,9 @@ promote_tracked(::Type{V}, ::Type{D}, ::Type{O}) where {V, D, O} = isconcretetyp
 # No method with `Real` first: `promote_type` tries both argument orders, and such a method causes many invalidations
 Base.promote_rule(::Type{TrackedReal{V, D, O}}, ::Type{R}) where {V, D, O, R <: Real} = promote_tracked(promote_type(V, R), D, O)
 
+# Avoid method ambiguity with ForwardDiff < 1.5.1, which defines a rule with any `Real` first
+Base.promote_rule(::Type{TrackedReal{V1, D, O}}, ::Type{Dual{T, V2, N}}) where {V1, D, O, T, V2, N} = TrackedReal{promote_type(V1, Dual{T, V2, N}), D, O}
+
 # Base and ForwardDiff define rules with these types first that also match a tracked number
 Base.promote_rule(::Type{R}, ::Type{TrackedReal{V, D, O}}) where {R <: AbstractIrrational, V, D, O} = promote_tracked(promote_type(R, V), D, O)
 Base.promote_rule(::Type{BigFloat}, ::Type{TrackedReal{V, D, O}}) where {V, D, O} = promote_tracked(promote_type(BigFloat, V), D, O)
