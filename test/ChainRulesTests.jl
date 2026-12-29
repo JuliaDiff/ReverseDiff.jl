@@ -203,6 +203,31 @@ end
     @test results[1] == fill(38, size(inputs[1])) # 38 = 3 + 5 * 7
 end
 
+### Structured outputs (#321)
+f_diagonal(x) = Diagonal(x)
+function ChainRulesCore.rrule(::typeof(f_diagonal), x)
+    return f_diagonal(x), Δ -> (NoTangent(), diag(Δ))
+end
+ReverseDiff.@grad_from_chainrules f_diagonal(x::ReverseDiff.TrackedArray)
+
+f_upper(x::ReverseDiff.TrackedArray) = ReverseDiff.track(f_upper, x)
+ReverseDiff.@grad function f_upper(x)
+    return UpperTriangular(ReverseDiff.value(x)), Δ -> (triu(Δ),)
+end
+
+@testset "structured outputs" begin
+    for (rule, x, expected) in (
+            (f_diagonal, [1.0, 2.0], [1.0, 1.0]),
+            (f_upper, [1.0 2.0; 3.0 4.0], [1.0 1.0; 0.0 1.0]),
+        )
+        @test ReverseDiff.gradient(u -> sum(rule(u)), x) == expected
+        tape = ReverseDiff.GradientTape(u -> sum(abs2, rule(u)), zero(x))
+        for t in (tape, ReverseDiff.compile(tape))
+            @test ReverseDiff.gradient!(similar(x), t, x) == 2 .* x .* expected
+        end
+    end
+end
+
 ### Thunked tangents
 # Lazy tangents have to be unthunked: `increment_deriv!` only accepts arrays and reals.
 
