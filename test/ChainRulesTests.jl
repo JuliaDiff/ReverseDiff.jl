@@ -203,6 +203,71 @@ end
     @test results[1] == fill(38, size(inputs[1])) # 38 = 3 + 5 * 7
 end
 
+### Structured outputs (#321)
+f_diagonal(x) = Diagonal(x)
+function ChainRulesCore.rrule(::typeof(f_diagonal), x)
+    return f_diagonal(x), Δ -> (NoTangent(), diag(Δ))
+end
+ReverseDiff.@grad_from_chainrules f_diagonal(x::ReverseDiff.TrackedArray)
+
+f_upper(x) = UpperTriangular(x)
+function ChainRulesCore.rrule(::typeof(f_upper), x)
+    project_x = ProjectTo(x)
+    return f_upper(x), Δ -> (NoTangent(), project_x(Δ))
+end
+ReverseDiff.@grad_from_chainrules f_upper(x::ReverseDiff.TrackedArray)
+
+f_symmetric(x::ReverseDiff.TrackedArray) = ReverseDiff.track(f_symmetric, x)
+ReverseDiff.@grad function f_symmetric(x)
+    a = ReverseDiff.value(x)
+    return Symmetric((a + transpose(a)) / 2), Δ -> (Δ,)
+end
+
+f_transpose(x::ReverseDiff.TrackedArray) = ReverseDiff.track(f_transpose, x)
+ReverseDiff.@grad function f_transpose(x)
+    return transpose(ReverseDiff.value(x)), Δ -> (transpose(Δ),)
+end
+
+@testset "structured outputs" begin
+    a = [1.0 2.0; 3.0 4.0]
+    w = [1.0 2.0; 4.0 8.0]
+    for (rule, x, expected, projected) in (
+            (f_diagonal, [1.0, 2.0], diag(w), [1.0, 2.0]),
+            (f_upper, a, triu(w), triu(a)),
+            (f_symmetric, a, (w + transpose(w)) / 2, (a + transpose(a)) / 2),
+            (f_transpose, a, transpose(w), a),
+        )
+        function loss(u)
+            y = rule(u)
+            return sum(w .* y) + sum(abs2, y)
+        end
+        @test ReverseDiff.gradient(u -> sum(w .* rule(u)), x) == expected
+        tape = ReverseDiff.GradientTape(loss, zero(x))
+        for t in (tape, ReverseDiff.compile(tape))
+            @test ReverseDiff.gradient!(similar(x), t, x) == expected + 2projected
+        end
+    end
+end
+
+@testset "tracking Cartesian arrays" begin
+    a = [1.0 2.0; 3.0 4.0]
+    d = Diagonal([1.0, 2.0])
+    for x in (d, Symmetric(a), transpose(a), adjoint(a))
+        tracked = ReverseDiff.track(x)
+        @test ReverseDiff.value(tracked) isa Matrix
+        @test ReverseDiff.deriv(tracked) isa Matrix
+        @test ReverseDiff.value(tracked) == x
+    end
+    for x in (a, transpose(d.diag), adjoint(d.diag))
+        @test ReverseDiff.value(ReverseDiff.track(x)) === x
+    end
+    @test ReverseDiff.gradient(sum, d) == ones(2, 2)
+    tape = ReverseDiff.GradientTape(x -> sum(abs2, d .* x[1]), [0.0])
+    for t in (tape, ReverseDiff.compile(tape))
+        @test ReverseDiff.gradient!(t, [3.0]) == [30.0]
+    end
+end
+
 ### Thunked tangents
 # Lazy tangents have to be unthunked: `increment_deriv!` only accepts arrays and reals.
 

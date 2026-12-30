@@ -553,11 +553,12 @@ function track(x::AbstractArray, ::Type{D}, tp::InstructionTape = InstructionTap
     return TrackedArray(v, fill!(similar(v, D), zero(D)), tp)
 end
 
-# the tape recomputes values in place
-writable(x::AbstractArray) = x
+# Replay updates values in place. Derivatives accumulate at every entry, including
+# structural zeros, so arrays with Cartesian indexing need dense buffers.
+writable(x::AbstractArray) = IndexStyle(x) === IndexLinear() ? x : collect(x)
 writable(x::SArray) = copyto!(similar(x), x)
-writable(x::Adjoint) = adjoint(writable(parent(x)))
-writable(x::Transpose) = transpose(writable(parent(x)))
+writable(x::Adjoint{<:Any, <:AbstractVector}) = adjoint(writable(parent(x)))
+writable(x::Transpose{<:Any, <:AbstractVector}) = transpose(writable(parent(x)))
 
 # every forward pass writes into the value buffer, which a `TrackedArray` rejects
 # TODO: self-nesting, and the `value`/`track` unwrapping elsewhere, risk perturbation confusion (#45)

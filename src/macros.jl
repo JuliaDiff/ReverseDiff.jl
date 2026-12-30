@@ -213,6 +213,7 @@ macro grad(expr)
             args = ($(call_args...),)
             tp = $ReverseDiff.tape(args...)
             output_value, back = $closure(args...; kwargs...)
+            project = $ChainRulesCore.ProjectTo(output_value)
             output = $ReverseDiff.track(output_value, tp)
             $ReverseDiff.record!(
                 tp,
@@ -220,7 +221,7 @@ macro grad(expr)
                 func,
                 args,
                 output,
-                (back, $closure, kwargs),
+                (back ∘ project, $closure, kwargs),
             )
             return output
         end
@@ -374,6 +375,7 @@ macro grad_from_chainrules(fcall)
             args = ($(call_args...),)
             tp = $ReverseDiff.tape(args...)
             output_value, back = $ChainRulesCore.rrule($self, map($ReverseDiff.value, args)...; kwargs...)
+            project = $ChainRulesCore.ProjectTo(output_value)
             output = $ReverseDiff.track(output_value, tp)
             closure(cls_args...; cls_kwargs...) = $ChainRulesCore.rrule($self, map($ReverseDiff.value, cls_args)...; cls_kwargs...)
             $ReverseDiff.record!(
@@ -382,7 +384,7 @@ macro grad_from_chainrules(fcall)
                 $self,
                 args,
                 output,
-                (back, closure, kwargs),
+                (back ∘ project, closure, kwargs),
             )
             return output
         end
