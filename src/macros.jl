@@ -168,11 +168,6 @@ skipvalue(x::AbstractArray{<:TrackedReal}) = skipvalue(value(x))
 
 @inline (self::SkipOptimize{F})(args...) where {F} = self.f(map(skipvalue, args)...)
 
-# TrackedArray needs linear indexing, and a rule can receive a dense output
-# cotangent even when the primal is structured. Replay copies into this buffer.
-_track_rule_output(x, tp) = track(x, tp)
-_track_rule_output(x::AbstractArray, tp) = track(IndexStyle(x) === IndexLinear() ? x : collect(x), tp)
-
 """
     f(x) = dot(x, x)
     f(x::ReverseDiff.TrackedVector) = ReverseDiff.track(f, x)
@@ -218,14 +213,15 @@ macro grad(expr)
             args = ($(call_args...),)
             tp = $ReverseDiff.tape(args...)
             output_value, back = $closure(args...; kwargs...)
-            output = $ReverseDiff._track_rule_output(output_value, tp)
+            project = $ChainRulesCore.ProjectTo(output_value)
+            output = $ReverseDiff.track(output_value, tp)
             $ReverseDiff.record!(
                 tp,
                 $ReverseDiff.SpecialInstruction,
                 func,
                 args,
                 output,
-                (back, $closure, kwargs),
+                (back ∘ project, $closure, kwargs),
             )
             return output
         end
@@ -379,7 +375,8 @@ macro grad_from_chainrules(fcall)
             args = ($(call_args...),)
             tp = $ReverseDiff.tape(args...)
             output_value, back = $ChainRulesCore.rrule($self, map($ReverseDiff.value, args)...; kwargs...)
-            output = $ReverseDiff._track_rule_output(output_value, tp)
+            project = $ChainRulesCore.ProjectTo(output_value)
+            output = $ReverseDiff.track(output_value, tp)
             closure(cls_args...; cls_kwargs...) = $ChainRulesCore.rrule($self, map($ReverseDiff.value, cls_args)...; cls_kwargs...)
             $ReverseDiff.record!(
                 tp,
@@ -387,7 +384,7 @@ macro grad_from_chainrules(fcall)
                 $self,
                 args,
                 output,
-                (back, closure, kwargs),
+                (back ∘ project, closure, kwargs),
             )
             return output
         end
