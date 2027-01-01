@@ -4,10 +4,10 @@ using Base: RefValue
 using ChainRulesCore: ChainRulesCore, AbstractThunk, AbstractZero, unthunk
 using DiffResults: DiffResults, DiffResult
 using DiffRules: DiffRules
-using ForwardDiff: ForwardDiff, Dual
+using ForwardDiff: ForwardDiff, Dual, ≺
 using FunctionWrappers: FunctionWrapper
 using LinearAlgebra: LinearAlgebra, Adjoint, Diagonal, LowerTriangular, Transpose,
-    UnitLowerTriangular, UnitUpperTriangular, UpperTriangular, det, dot, lmul!, mul!
+    UnitLowerTriangular, UnitUpperTriangular, UpperTriangular, det, dot, mul!
 using LogExpFunctions: LogExpFunctions
 using MacroTools: MacroTools
 using NaNMath: NaNMath
@@ -38,6 +38,7 @@ include("tape.jl")
 include("tracked.jl")
 include("macros.jl")
 include("derivatives/arrays.jl")
+include("derivatives/strongzeros.jl")
 include("derivatives/propagation.jl")
 include("derivatives/broadcast.jl")
 include("derivatives/scalars.jl")

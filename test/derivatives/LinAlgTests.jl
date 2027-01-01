@@ -409,3 +409,87 @@ end
         test_approx(ReverseDiff.jacobian!(tp, x), J)
     end
 end
+
+# zero (co)tangents are strong zeros, as in ChainRulesCore's `@scalar_rule`: only the first column
+# (row) of the product is used, while the second meets an `Inf`
+const B_INF = [1.0 Inf; 2.0 3.0]
+strong_zero_lmul(x) = sum(view(reshape(x, 2, 2) * B_INF, :, 1))
+strong_zero_rmul(x) = sum(view(B_INF' * reshape(x, 2, 2), 1, :))
+strong_zero_matvec(x) = ([Inf 1.0; 2.0 3.0] * x)[2]
+strong_zero_diagonal(x) = sum(view(Diagonal(reshape(x, 2, 2)) * B_INF, :, 1))
+strong_zero_upper(x) = sum(view(UpperTriangular(reshape(x, 2, 2)) * B_INF, :, 1))
+strong_zero_lower(x) = sum(view(B_INF' * LowerTriangular(reshape(x, 2, 2)), 1, :))
+strong_zero_adjoint(x) = sum(x) + 0 * (x' * [Inf, 1.0])
+strong_zero_transpose(x) = sum(x) + 0 * (transpose([Inf, 1.0]) * x)
+strong_zero_dot(x) = x[1] + 0 * dot(x, [Inf, 1.0])
+# the vector's derivative is a matrix product
+strong_zero_outer(x) = sum(view(x * [1.0 Inf], :, 1))
+function strong_zero_mul!(x)
+    y = similar(x)
+    mul!(y, [Inf 1.0; 2.0 3.0], x)
+    return y[2]
+end
+# `inv` of a subnormal number overflows to `Inf`
+strong_zero_inv(x) = x[1] + 0 * inv(reshape(x, 1, 1))[1]
+strong_zero_det(x) = x[4] + 0 * det(reshape(x, 2, 2))
+# the seed `x[1]` is zero, but its derivative is not
+strong_zero_nested_dot(x) = x[1] * dot(x[2:3], [2.0, 3.0])
+# the second column of the right factor is `sqrt` at 0, and its seed is zero
+strong_zero_nested_mul(x) = sum(view(reshape(x[1:4], 2, 2) * sqrt.(reshape(x[5:8], 2, 2)), :, 1))
+# linear: the seed of `x` is constant, so its derivatives are zeros that meet the `Inf`
+strong_zero_nested_const(x) = dot([1.0, 2.0], [Inf 1.0; 2.0 3.0] * x)
+# the seed `x[1]` is zero only when the tape is replayed. The scalar `*` needs ForwardDiff's
+# `nansafe_mode`, since ForwardDiff forms its partials and the enclosing derivative is `Inf`.
+strong_zero_nested_replay(x) = x[1] * sum(reshape(x[2:3] .^ 2, 1, 2) * [Inf 1.0; 1.0 1.0])
+
+@testset "zero (co)tangents are strong zeros" begin
+    subnormal = [1.0e-320, 0.0, 0.0, 1.0]
+    for (f, x, g) in (
+            (strong_zero_lmul, ones(4), [1.0, 1.0, 2.0, 2.0]),
+            (strong_zero_rmul, ones(4), [1.0, 2.0, 1.0, 2.0]),
+            (strong_zero_matvec, ones(2), [2.0, 3.0]),
+            (strong_zero_diagonal, ones(4), [1.0, 0.0, 0.0, 2.0]),
+            (strong_zero_upper, ones(4), [1.0, 0.0, 2.0, 2.0]),
+            (strong_zero_lower, ones(4), [1.0, 2.0, 0.0, 2.0]),
+            (strong_zero_adjoint, ones(2), [1.0, 1.0]),
+            (strong_zero_transpose, ones(2), [1.0, 1.0]),
+            (strong_zero_dot, ones(2), [1.0, 0.0]),
+            (strong_zero_outer, ones(2), [1.0, 1.0]),
+            (strong_zero_mul!, ones(2), [2.0, 3.0]),
+            (strong_zero_inv, subnormal[1:1], [1.0]),
+            (strong_zero_det, subnormal, [0.0, 0.0, 0.0, 1.0]),
+        )
+        # recorded at a regular input
+        x0 = length(x) == 4 ? [1.0, 0.0, 0.0, 1.0] : fill(2.0, length(x))
+        test_strong_zero_gradient(f, x, g; x0)
+    end
+
+    # a nonzero seed keeps a genuine `Inf`
+    @test ReverseDiff.gradient(x -> sum([Inf 1.0] * x), ones(2)) == [Inf, 1.0]
+
+    v = [1.0, 1.0, 2.0, 2.0]
+    test_strong_zero_hessian(x -> strong_zero_lmul(x)^2, ones(4), 2 * v * v')
+    test_strong_zero_hessian(strong_zero_nested_dot, [0.0, 1.0, 1.0], [0.0 2.0 3.0; 2.0 0.0 0.0; 3.0 0.0 0.0])
+    H = zeros(8, 8)
+    H[5, 1:2] .= H[1:2, 5] .= 0.5
+    H[6, 3:4] .= H[3:4, 6] .= 0.5
+    H[5, 5] = H[6, 6] = -0.5
+    test_strong_zero_hessian(strong_zero_nested_mul, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0], H)
+    test_strong_zero_hessian(strong_zero_nested_const, ones(2), zeros(2, 2))
+    test_strong_zero_hessian(strong_zero_nested_replay, [0.0, 1.0, 1.0], [0.0 Inf 4.0; Inf 0.0 0.0; 4.0 0.0 0.0])
+
+    # nested products of tracked or `Dual` entries, at regular inputs
+    x = [0.7, 1.3, 0.4, 0.9]
+    # `+ 3I` would leave the `TrackedArray`s, whose rules are tested
+    M = [3.0 0.0; 0.0 3.0]
+    for f in (
+            y -> sum(reshape(y, 2, 2) * reshape(y, 2, 2)),
+            y -> sum(inv(reshape(y, 2, 2) + M)),
+            y -> det(reshape(y, 2, 2) + M),
+        )
+        H = ForwardDiff.hessian(f, x)
+        @test ReverseDiff.hessian(f, x) ≈ H
+        @test ReverseDiff.hessian!(similar(H), ReverseDiff.HessianTape(f, ones(4)), x) ≈ H
+        @test ForwardDiff.jacobian(y -> ReverseDiff.gradient(f, y), x) ≈ H
+    end
+end

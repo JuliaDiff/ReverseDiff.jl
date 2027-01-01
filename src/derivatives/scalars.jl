@@ -55,18 +55,18 @@ end
     output = instruction.output
     partials = instruction.cache[]
     if istracked(input)
-        increment_deriv!(input, deriv(output) * partials)
+        increment_deriv!(input, strong_mul(deriv(output), partials))
     else
         a, b = input
         output_deriv = deriv(output)
         a_partial, b_partial = partials
         if istracked(a) && istracked(b)
-            increment_deriv!(a, output_deriv * a_partial)
-            increment_deriv!(b, output_deriv * b_partial)
+            increment_deriv!(a, strong_mul(output_deriv, a_partial))
+            increment_deriv!(b, strong_mul(output_deriv, b_partial))
         elseif istracked(a)
-            increment_deriv!(a, output_deriv * a_partial)
+            increment_deriv!(a, strong_mul(output_deriv, a_partial))
         else
-            increment_deriv!(b, output_deriv * b_partial)
+            increment_deriv!(b, strong_mul(output_deriv, b_partial))
         end
     end
     unseed!(output)
